@@ -890,7 +890,27 @@ do
                     candidateConnections[child] = nil
                 end
             end
+
+            local IGNORED_WORKSPACE_NAMES = {
+                Lobby = true,
+                Terrain = true,
+                Camera = true,
+                RaycastFilter = true,
+                GunDrop = true,
+                Raggy = true,
+                KnifeHost = true,
+                GameSettings = true,
+                PetContainer = true,
+                EffectLoader = true,
+                ServerStatus = true,
+                WeaponDisplays = true,
+                RCCars = true,
+            }
+
             local function IsMapCandidate(child)
+                if IGNORED_WORKSPACE_NAMES[child.Name] then
+                    return false
+                end
                 if not child:IsA('Model') and not child:IsA('Folder') then
                     return false
                 end
@@ -898,12 +918,6 @@ do
                     return false
                 end
                 if child:FindFirstChildOfClass('Humanoid') then
-                    return false
-                end
-                if child.Name == 'Lobby' or child.Name == 'Terrain' or child.Name == 'Camera' then
-                    return false
-                end
-                if child.Name == 'RaycastFilter' or child.Name == 'GunDrop' or child.Name == 'Raggy' or child.Name == 'KnifeHost' then
                     return false
                 end
 
@@ -1578,17 +1592,8 @@ do
                 if not bagContainer or not bagContainer:IsDescendantOf(mainGui) then
                     local gameObj = mainGui:FindFirstChild('Game')
                     local gameBags = gameObj and gameObj:FindFirstChild('CoinBags')
-                    local dock = mainGui:FindFirstChild('Lobby') and mainGui.Lobby:FindFirstChild('Dock')
-                    local dockBags = dock and dock:FindFirstChild('CoinBags')
 
-                    bagContainer = (gameBags and gameBags:FindFirstChild('Container')) or (dockBags and dockBags:FindFirstChild('Container'))
-
-                    if not bagContainer then
-                        local anyBags = mainGui:FindFirstChild('CoinBags', true)
-
-                        bagContainer = anyBags and anyBags:FindFirstChild('Container')
-                    end
-
+                    bagContainer = gameBags and gameBags:FindFirstChild('Container')
                     cachedBagContainer = bagContainer
                 end
                 if not bagContainer or not bagContainer:IsA('GuiObject') or not bagContainer.Visible then
@@ -1629,6 +1634,49 @@ do
 
             local bagCountsByCurrency = {}
             local bagLimitsByCurrency = {}
+            local activeEventCurrencyId = nil
+            local profileMaterials = {}
+            local profileCoins = nil
+            local profileTokensActive = false
+            local tokensChangedConn = nil
+            local tokensAncestryConn = nil
+            local cachedTokensLabel = nil
+
+            local function DisconnectTokensUiListeners()
+                if tokensChangedConn then
+                    pcall(function()
+                        tokensChangedConn:Disconnect()
+                    end)
+
+                    tokensChangedConn = nil
+                end
+                if tokensAncestryConn then
+                    pcall(function()
+                        tokensAncestryConn:Disconnect()
+                    end)
+
+                    tokensAncestryConn = nil
+                end
+
+                cachedTokensLabel = nil
+            end
+            local function FormatTokenCount(n)
+                return tostring(math.floor(n + 0.5))
+            end
+            local function UpdateInventoryTokensFromProfile()
+                if activeEventCurrencyId and profileMaterials[activeEventCurrencyId] ~= nil then
+                    State.TotalInventoryTokens = FormatTokenCount(profileMaterials[activeEventCurrencyId])
+
+                    if not profileTokensActive then
+                        profileTokensActive = true
+
+                        DisconnectTokensUiListeners()
+                    end
+                    if not SETTINGS.AutoFarmEnabled or StatsData.StartTime == 0 then
+                        State.updateStatsDisplay()
+                    end
+                end
+            end
 
             function GameUiTracker.ResetBagState()
                 table.clear(bagCountsByCurrency)
@@ -1649,6 +1697,10 @@ do
                     local collected = (typeof(info) == 'table' and typeof(info.CollectedAmount) == 'number') and info.CollectedAmount or 0
                     local limit = (typeof(info) == 'table' and typeof(info.CollectionLimit) == 'number') and info.CollectionLimit or 0
 
+                    if typeof(info) == 'table' and typeof(info.CurrencyID) == 'string' and info.CurrencyID ~= '' then
+                        activeEventCurrencyId = info.CurrencyID
+                    end
+
                     bagCountsByCurrency[cname] = collected
 
                     if limit > 0 then
@@ -1662,6 +1714,8 @@ do
                         State.BagIsFull = true
                     end
                 end
+
+                UpdateInventoryTokensFromProfile()
             end
             function GameUiTracker.OnCoinCollected(
                 currencyName,
@@ -1705,15 +1759,8 @@ do
 
                 local gameObj = mainGui:FindFirstChild('Game')
                 local gameBags = gameObj and gameObj:FindFirstChild('CoinBags')
-                local dock = mainGui:FindFirstChild('Lobby') and mainGui.Lobby:FindFirstChild('Dock')
-                local dockBags = dock and dock:FindFirstChild('CoinBags')
-                local bagContainer = (gameBags and gameBags:FindFirstChild('Container')) or (dockBags and dockBags:FindFirstChild('Container'))
+                local bagContainer = gameBags and gameBags:FindFirstChild('Container')
 
-                if not bagContainer then
-                    local anyBags = mainGui:FindFirstChild('CoinBags', true)
-
-                    bagContainer = anyBags and anyBags:FindFirstChild('Container')
-                end
                 if not bagContainer or not bagContainer:IsA('GuiObject') or not bagContainer.Visible then
                     return
                 end
@@ -1791,9 +1838,6 @@ do
                     'Container',
                 },
             }
-            local cachedTokensLabel = nil
-            local tokensChangedConn = nil
-            local tokensAncestryConn = nil
 
             local function FindInventoryTokensLabel()
                 local pGui = LocalPlayer:FindFirstChildOfClass('PlayerGui') or LocalPlayer:FindFirstChild('PlayerGui')
@@ -1866,19 +1910,11 @@ do
                 return nil
             end
             local function HookInventoryTokensLabel(lbl)
-                if cachedTokensLabel == lbl then
+                if profileTokensActive or cachedTokensLabel == lbl then
                     return
                 end
-                if tokensChangedConn then
-                    tokensChangedConn:Disconnect()
 
-                    tokensChangedConn = nil
-                end
-                if tokensAncestryConn then
-                    tokensAncestryConn:Disconnect()
-
-                    tokensAncestryConn = nil
-                end
+                DisconnectTokensUiListeners()
 
                 cachedTokensLabel = lbl
                 State.TotalInventoryTokens = lbl.Text
@@ -1887,7 +1923,7 @@ do
 
                 tokensChangedConn = lbl:GetPropertyChangedSignal('Text'):Connect(function(
                 )
-                    if State.IsTerminated then
+                    if State.IsTerminated or profileTokensActive then
                         return
                     end
 
@@ -1902,18 +1938,7 @@ do
                     parent
                 )
                     if not parent or not lbl:IsDescendantOf(game) then
-                        if tokensChangedConn then
-                            tokensChangedConn:Disconnect()
-
-                            tokensChangedConn = nil
-                        end
-                        if tokensAncestryConn then
-                            tokensAncestryConn:Disconnect()
-
-                            tokensAncestryConn = nil
-                        end
-
-                        cachedTokensLabel = nil
+                        DisconnectTokensUiListeners()
                     end
                 end)
             end
@@ -1921,6 +1946,9 @@ do
             function GameUiTracker.SetupInventoryTokensWatcher()
                 task.spawn(function()
                     local function tryHook()
+                        if profileTokensActive then
+                            return true
+                        end
                         if cachedTokensLabel and cachedTokensLabel.Parent and cachedTokensLabel:IsDescendantOf(game) then
                             return true
                         end
@@ -1940,9 +1968,12 @@ do
 
                     local delay = 5
 
-                    while not State.IsTerminated do
+                    while not State.IsTerminated and not profileTokensActive do
                         task.wait(delay)
 
+                        if profileTokensActive then
+                            break
+                        end
                         if cachedTokensLabel and cachedTokensLabel.Parent and cachedTokensLabel:IsDescendantOf(game) then
                             delay = 5
                         elseif tryHook() then
@@ -1951,30 +1982,105 @@ do
                             delay = math.min(delay * 2, 30)
                         end
                     end
+
+                    if profileTokensActive then
+                        DisconnectTokensUiListeners()
+                    end
                 end)
             end
+
+            local function SetupProfileDataWatcher()
+                task.spawn(function()
+                    local rs = State.ReplicatedStorage
+                    local remotes = rs:FindFirstChild('Remotes')
+                    local inv = remotes and remotes:FindFirstChild('Inventory')
+
+                    if not inv then
+                        return
+                    end
+
+                    local changeItem = inv:FindFirstChild('ChangeInventoryItem')
+
+                    if changeItem and changeItem:IsA('RemoteEvent') then
+                        State.RegisterConnection(changeItem.OnClientEvent:Connect(function(
+                            category,
+                            itemId,
+                            newCount
+                        )
+                            if State.IsTerminated then
+                                return
+                            end
+                            if category == 'Materials' and typeof(itemId) == 'string' and typeof(newCount) == 'number' then
+                                profileMaterials[itemId] = newCount
+
+                                if activeEventCurrencyId == itemId then
+                                    UpdateInventoryTokensFromProfile()
+                                elseif activeEventCurrencyId == nil and (string.find(itemId, 'Token', 1, true) or string.find(itemId, 'Cand', 1, true) or string.find(itemId, 'BeachBall', 1, true) or string.find(itemId, 'Egg', 1, true)) then
+                                    activeEventCurrencyId = itemId
+
+                                    UpdateInventoryTokensFromProfile()
+                                end
+                            end
+                        end))
+                    end
+
+                    local changeProfile = inv:FindFirstChild('ChangeProfileData')
+
+                    if changeProfile and changeProfile:IsA('RemoteEvent') then
+                        State.RegisterConnection(changeProfile.OnClientEvent:Connect(function(
+                            key,
+                            value
+                        )
+                            if State.IsTerminated then
+                                return
+                            end
+                            if key == 'Coins' and typeof(value) == 'number' then
+                                profileCoins = value
+                            end
+                        end))
+                    end
+
+                    local getProfile = inv:FindFirstChild('GetProfileData')
+
+                    if getProfile and getProfile:IsA('RemoteFunction') then
+                        local ok, data = pcall(function()
+                            return getProfile:InvokeServer()
+                        end)
+
+                        if ok and not State.IsTerminated and typeof(data) == 'table' then
+                            if typeof(data.Coins) == 'number' then
+                                profileCoins = data.Coins
+                            end
+
+                            local mats = data.Materials
+
+                            if typeof(mats) == 'table' and typeof(mats.Owned) == 'table' then
+                                for id, amount in pairs(mats.Owned)do
+                                    if typeof(id) == 'string' and typeof(amount) == 'number' then
+                                        profileMaterials[id] = amount
+                                    end
+                                end
+                            end
+
+                            UpdateInventoryTokensFromProfile()
+                        end
+                    end
+                end)
+            end
+
             function GameUiTracker.Init()
                 task.spawn(SyncBagOnceFromUi)
+                SetupProfileDataWatcher()
                 GameUiTracker.SetupInventoryTokensWatcher()
                 State.RegisterCleanup(function()
-                    if tokensChangedConn then
-                        pcall(function()
-                            tokensChangedConn:Disconnect()
-                        end)
+                    DisconnectTokensUiListeners()
 
-                        tokensChangedConn = nil
-                    end
-                    if tokensAncestryConn then
-                        pcall(function()
-                            tokensAncestryConn:Disconnect()
-                        end)
-
-                        tokensAncestryConn = nil
-                    end
-
-                    cachedTokensLabel = nil
                     cachedBagContainer = nil
+                    activeEventCurrencyId = nil
+                    profileCoins = nil
+                    profileTokensActive = false
 
+                    table.clear(profileMaterials)
                     table.clear(bagCountsByCurrency)
                     table.clear(bagLimitsByCurrency)
                 end)
@@ -2009,6 +2115,41 @@ do
             local Network = {}
             local RemoteCache = {}
             local RemoteMissUntil = {}
+            local RemoteFuncCache = {}
+            local RemoteFuncMissUntil = {}
+
+            local function FindInRemotesFolders(name, className)
+                local remotes = ReplicatedStorage:FindFirstChild('Remotes')
+
+                if remotes then
+                    for _, folderName in ipairs({
+                        'Gameplay',
+                        'Extras',
+                        'Inventory',
+                    })do
+                        local folder = remotes:FindFirstChild(folderName)
+                        local obj = folder and folder:FindFirstChild(name)
+
+                        if obj and obj:IsA(className) then
+                            return obj
+                        end
+                    end
+                end
+
+                local direct = ReplicatedStorage:FindFirstChild(name)
+
+                if direct and direct:IsA(className) then
+                    return direct
+                end
+
+                local deep = ReplicatedStorage:FindFirstChild(name, true)
+
+                if deep and deep:IsA(className) then
+                    return deep
+                end
+
+                return nil
+            end
 
             function Network.FindRemoteEvent(name)
                 local cached = RemoteCache[name]
@@ -2025,47 +2166,8 @@ do
                     return nil
                 end
 
-                local found = nil
-                local remotes = ReplicatedStorage:FindFirstChild('Remotes')
+                local found = (FindInRemotesFolders(name, 'RemoteEvent'))
 
-                if remotes then
-                    local gameplay = remotes:FindFirstChild('Gameplay')
-                    local inGameplay = gameplay and gameplay:FindFirstChild(name)
-
-                    if inGameplay and inGameplay:IsA('RemoteEvent') then
-                        found = inGameplay
-                    else
-                        local extras = remotes:FindFirstChild('Extras')
-                        local inExtras = extras and extras:FindFirstChild(name)
-
-                        if inExtras and inExtras:IsA('RemoteEvent') then
-                            found = inExtras
-                        end
-                    end
-                end
-                if not found then
-                    local direct = ReplicatedStorage:FindFirstChild(name)
-
-                    if direct and direct:IsA('RemoteEvent') then
-                        found = direct
-                    else
-                        local deep = ReplicatedStorage:FindFirstChild(name, true)
-
-                        if deep then
-                            if deep:IsA('RemoteEvent') then
-                                found = deep
-                            else
-                                for _, item in ipairs(ReplicatedStorage:GetDescendants())do
-                                    if item:IsA('RemoteEvent') and item.Name == name then
-                                        found = item
-
-                                        break
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
                 if found then
                     RemoteCache[name] = found
                     RemoteMissUntil[name] = nil
@@ -2075,12 +2177,76 @@ do
 
                 return found
             end
+            function Network.FindRemoteFunction(name)
+                local cached = RemoteFuncCache[name]
+
+                if cached and cached.Parent then
+                    return cached
+                end
+
+                RemoteFuncCache[name] = nil
+
+                local missUntil = RemoteFuncMissUntil[name]
+
+                if missUntil and os.clock() < missUntil then
+                    return nil
+                end
+
+                local found = (FindInRemotesFolders(name, 'RemoteFunction'))
+
+                if found then
+                    RemoteFuncCache[name] = found
+                    RemoteFuncMissUntil[name] = nil
+                else
+                    RemoteFuncMissUntil[name] = os.clock() + 30
+                end
+
+                return found
+            end
 
             local PlayerRolesCache = {}
             local PlayerAliveCache = {}
+            local currentAssassinTargetName = nil
+            local currentAssassinTargetUserId = nil
+            local currentGameMode = nil
 
             Network.PlayerRolesCache = PlayerRolesCache
             Network.PlayerAliveCache = PlayerAliveCache
+
+            function Network.GetCurrentAssassinTarget()
+                return currentAssassinTargetName, currentAssassinTargetUserId
+            end
+            function Network.GetCurrentGameMode()
+                return currentGameMode
+            end
+
+            local function ApplyPlayerDataTable(data, clearOnEmpty)
+                if typeof(data) ~= 'table' then
+                    return
+                end
+
+                local count = 0
+
+                for pName, pInfo in pairs(data)do
+                    count = count + 1
+
+                    if typeof(pInfo) == 'table' then
+                        local sName = tostring(pName)
+
+                        if pInfo.Role ~= nil then
+                            PlayerRolesCache[sName] = tostring(pInfo.Role)
+                        end
+                        if pInfo.Dead ~= nil then
+                            PlayerAliveCache[sName] = (pInfo.Dead == true)
+                        end
+                    end
+                end
+
+                if clearOnEmpty and count == 0 and State.CurrentState ~= State.Action then
+                    table.clear(PlayerAliveCache)
+                    table.clear(PlayerRolesCache)
+                end
+            end
 
             function Network.GetPlayerDeadStatus(plr)
                 local target = plr or LocalPlayer
@@ -2206,7 +2372,15 @@ do
 
                 if roleSelect then
                     State.RegisterConnection(roleSelect.OnClientEvent:Connect(function(
-                        role
+                        role,
+                        _a2,
+                        _a3,
+                        _a4,
+                        mode,
+                        targetName,
+                        _knife,
+                        _gun,
+                        targetUserId
                     )
                         if State.IsTerminated then
                             return
@@ -2217,6 +2391,62 @@ do
                         if role then
                             PlayerRolesCache[LocalPlayer.Name] = tostring(role)
                         end
+                        if typeof(mode) == 'string' then
+                            currentGameMode = mode
+                        end
+                        if mode == 'Assassin' then
+                            currentAssassinTargetName = (typeof(targetName) == 'string' and targetName ~= '') and targetName or nil
+                            currentAssassinTargetUserId = (typeof(targetUserId) == 'number' and targetUserId > 0) and targetUserId or nil
+                        end
+                    end))
+                end
+
+                local changeTarget = Network.FindRemoteEvent('ChangeTarget')
+
+                if changeTarget then
+                    State.RegisterConnection(changeTarget.OnClientEvent:Connect(function(
+                        targetName,
+                        _knife,
+                        _gun,
+                        targetUserId
+                    )
+                        if State.IsTerminated then
+                            return
+                        end
+                        if targetName == nil or targetUserId == nil then
+                            currentAssassinTargetName = nil
+                            currentAssassinTargetUserId = nil
+                        else
+                            currentAssassinTargetName = (typeof(targetName) == 'string' and targetName ~= '') and targetName or nil
+                            currentAssassinTargetUserId = (typeof(targetUserId) == 'number' and targetUserId > 0) and targetUserId or nil
+                        end
+                    end))
+                end
+
+                local loadingMap = Network.FindRemoteEvent('LoadingMap')
+
+                if loadingMap then
+                    State.RegisterConnection(loadingMap.OnClientEvent:Connect(function(
+                    )
+                        if State.IsTerminated then
+                            return
+                        end
+
+                        MapTracker.DoForceCheckMap()
+                    end))
+                end
+
+                local victoryScreen = Network.FindRemoteEvent('VictoryScreen')
+
+                if victoryScreen then
+                    State.RegisterConnection(victoryScreen.OnClientEvent:Connect(function(
+                    )
+                        if State.IsTerminated then
+                            return
+                        end
+
+                        currentAssassinTargetName = nil
+                        currentAssassinTargetUserId = nil
                     end))
                 end
 
@@ -2232,21 +2462,7 @@ do
                         end
 
                         MapTracker.DoForceCheckMap()
-
-                        if typeof(playersData) == 'table' then
-                            for pName, pInfo in pairs(playersData)do
-                                if typeof(pInfo) == 'table' then
-                                    local sName = tostring(pName)
-
-                                    if pInfo.Role ~= nil then
-                                        PlayerRolesCache[sName] = tostring(pInfo.Role)
-                                    end
-                                    if pInfo.Dead ~= nil then
-                                        PlayerAliveCache[sName] = (pInfo.Dead == true)
-                                    end
-                                end
-                            end
-                        end
+                        ApplyPlayerDataTable(playersData, false)
                     end))
                 end
 
@@ -2296,6 +2512,11 @@ do
 
                         table.clear(PlayerAliveCache)
                         table.clear(PlayerRolesCache)
+
+                        currentAssassinTargetName = nil
+                        currentAssassinTargetUserId = nil
+                        currentGameMode = nil
+
                         GameUiTracker.ResetBagState()
                         MapTracker.ResetSafeZoneState()
 
@@ -2315,27 +2536,7 @@ do
                             return
                         end
 
-                        local count = 0
-
-                        for pName, pInfo in pairs(data)do
-                            count = count + 1
-
-                            if typeof(pInfo) == 'table' then
-                                local sName = tostring(pName)
-
-                                if pInfo.Dead ~= nil then
-                                    PlayerAliveCache[sName] = (pInfo.Dead == true)
-                                end
-                                if pInfo.Role ~= nil then
-                                    PlayerRolesCache[sName] = tostring(pInfo.Role)
-                                end
-                            end
-                        end
-
-                        if count == 0 and State.CurrentState ~= State.Action then
-                            table.clear(PlayerAliveCache)
-                            table.clear(PlayerRolesCache)
-                        end
+                        ApplyPlayerDataTable(data, true)
                     end))
                 end
 
@@ -2422,11 +2623,31 @@ do
             function Network.Init()
                 Network.UpdateTwinCache(SETTINGS.TwinName)
                 Network.SetupRemoteHooks()
+                task.spawn(function()
+                    local getData = Network.FindRemoteFunction('GetCurrentPlayerData')
+
+                    if not getData then
+                        return
+                    end
+
+                    local ok, data = pcall(function()
+                        return getData:InvokeServer()
+                    end)
+
+                    if ok and not State.IsTerminated and typeof(data) == 'table' then
+                        ApplyPlayerDataTable(data, false)
+                    end
+                end)
                 State.RegisterCleanup(function()
                     Network.OnGiveWeapon = nil
+                    currentAssassinTargetName = nil
+                    currentAssassinTargetUserId = nil
+                    currentGameMode = nil
 
                     table.clear(RemoteCache)
                     table.clear(RemoteMissUntil)
+                    table.clear(RemoteFuncCache)
+                    table.clear(RemoteFuncMissUntil)
                     table.clear(PlayerRolesCache)
                     table.clear(PlayerAliveCache)
                     table.clear(cachedTwinSet)
@@ -2452,7 +2673,6 @@ do
     do
         local function __modImpl()
             local State = __DARKLUA_BUNDLE_MODULES.b()
-            local Network = __DARKLUA_BUNDLE_MODULES.e()
             local LocalPlayer = State.LocalPlayer
             local StartupBypass = {}
             local activeDismissals = (setmetatable({}, {
@@ -2471,72 +2691,65 @@ do
 
                 return (pGui:FindFirstChild('Join') ~= nil) or (pGui:FindFirstChild('JoinPhone') ~= nil) or (pGui:FindFirstChild('DeviceSelect') ~= nil)
             end
-            function StartupBypass.ClickGuiTarget(target)
+            function StartupBypass.ClickGuiTarget(target, signalName)
                 if not target or not target:IsA('GuiObject') then
                     return false
                 end
 
-                local clicked = false
-                local fs = firesignal or (syn and syn.firesignal)
+                local evName = signalName or 'MouseButton1Click'
                 local gc = getconnections or (syn and syn.getconnections)
-                local vim = okVim and VirtualInputManager or nil
-                local vu = State.VirtualUser
-                local gs = State.GuiService
-                local inset, _ = gs:GetGuiInset()
+                local fs = firesignal or (syn and syn.firesignal)
 
-                if typeof(fs) == 'function' then
-                    pcall(function()
-                        fs((target).MouseButton1Click)
-                    end)
-                    pcall(function()
-                        fs((target).Activated)
-                    end)
-                    pcall(function()
-                        fs((target).MouseButton1Down)
-                    end)
-                    pcall(function()
-                        fs((target).MouseButton1Up)
-                    end)
-
-                    clicked = true
-                end
                 if typeof(gc) == 'function' then
-                    for _, evName in ipairs({
-                        'MouseButton1Click',
-                        'Activated',
-                        'MouseButton1Up',
-                    })do
-                        local sOk, sig = pcall(function()
-                            return (target)[evName]
-                        end)
+                    local sOk, sig = pcall(function()
+                        return (target)[evName]
+                    end)
 
-                        if sOk and sig then
-                            local cOk, conns = pcall(gc, sig)
+                    if sOk and sig then
+                        local cOk, conns = pcall(gc, sig)
 
-                            if cOk and typeof(conns) == 'table' and #conns > 0 then
-                                for _, c in ipairs(conns)do
-                                    if typeof(c) == 'table' or typeof(c) == 'userdata' then
+                        if cOk and typeof(conns) == 'table' and #conns > 0 then
+                            local firedAny = false
+
+                            for _, c in ipairs(conns)do
+                                if typeof(c) == 'table' or typeof(c) == 'userdata' then
+                                    local fire = (c).Fire
+
+                                    if typeof(fire) == 'function' then
+                                        local fOk = pcall(function()
+                                            (c):Fire()
+                                        end)
+
+                                        if fOk then
+                                            firedAny = true
+                                        end
+                                    else
                                         local fn = (c).Function
 
                                         if typeof(fn) == 'function' then
-                                            pcall(task.spawn, fn)
+                                            local fOk = pcall(task.spawn, fn)
 
-                                            clicked = true
-                                        end
-
-                                        local fire = (c).Fire
-
-                                        if typeof(fire) == 'function' then
-                                            pcall(function()
-                                                (c):Fire()
-                                            end)
-
-                                            clicked = true
+                                            if fOk then
+                                                firedAny = true
+                                            end
                                         end
                                     end
                                 end
                             end
+
+                            if firedAny then
+                                return true
+                            end
                         end
+                    end
+                end
+                if typeof(fs) == 'function' then
+                    local fOk = pcall(function()
+                        fs((target)[evName])
+                    end)
+
+                    if fOk then
+                        return true
                     end
                 end
                 if target.AbsoluteSize.X > 0 and target.AbsoluteSize.Y > 0 then
@@ -2551,21 +2764,12 @@ do
                     local absSize = target.AbsoluteSize
                     local cx = absPos.X + absSize.X / 2
                     local cy = absPos.Y + absSize.Y / 2
+                    local inset, _ = State.GuiService:GetGuiInset()
+                    local clicked = false
+                    local vim = okVim and VirtualInputManager or nil
 
-                    if vu then
-                        pcall(function()
-                            vu:CaptureController()
-                            vu:ClickButton1(Vector2.new(cx, cy))
-
-                            if inset.Y > 0 or inset.X > 0 then
-                                vu:ClickButton1(Vector2.new(cx + inset.X, cy + inset.Y))
-                            end
-                        end)
-
-                        clicked = true
-                    end
                     if vim then
-                        pcall(function()
+                        clicked = pcall(function()
                             vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
                             task.wait(0.02)
                             vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
@@ -2576,15 +2780,26 @@ do
                                 vim:SendMouseButtonEvent(cx + inset.X, cy + inset.Y, 0, false, game, 1)
                             end
                         end)
+                    elseif State.VirtualUser then
+                        local vu = State.VirtualUser
 
-                        clicked = true
+                        clicked = pcall(function()
+                            vu:CaptureController()
+                            vu:ClickButton1(Vector2.new(cx, cy))
+
+                            if inset.Y > 0 or inset.X > 0 then
+                                vu:ClickButton1(Vector2.new(cx + inset.X, cy + inset.Y))
+                            end
+                        end)
                     end
                     if wasGuiEnabled and State.ScreenGui and not State.InitialBypassActive then
                         State.ScreenGui.Enabled = true
                     end
+
+                    return clicked
                 end
 
-                return clicked
+                return false
             end
 
             local function DismissDeviceSelect(devSelectGui)
@@ -2603,14 +2818,6 @@ do
                     State.ScreenGui.Enabled = false
                 end
 
-                local changeDevRemote = Network.FindRemoteEvent('ChangeLastDevice')
-
-                if changeDevRemote then
-                    pcall(function()
-                        changeDevRemote:FireServer('Tablet')
-                    end)
-                end
-
                 task.spawn(function()
                     local ok, err = pcall(function()
                         local startTime = os.clock()
@@ -2627,7 +2834,7 @@ do
                                     btnTarget = btnTarget:FindFirstChildWhichIsA('GuiButton', true) or btnTarget
                                 end
 
-                                StartupBypass.ClickGuiTarget(btnTarget)
+                                StartupBypass.ClickGuiTarget(btnTarget, 'MouseButton1Click')
                             end
 
                             task.wait(0.2)
@@ -2679,7 +2886,7 @@ do
                                     btnTarget = btnTarget:FindFirstChildWhichIsA('GuiButton', true) or btnTarget
                                 end
 
-                                StartupBypass.ClickGuiTarget(btnTarget)
+                                StartupBypass.ClickGuiTarget(btnTarget, 'MouseButton1Click')
                             end
 
                             task.wait(0.2)
@@ -2701,6 +2908,39 @@ do
                         if State.ScreenGui then
                             State.ScreenGui.Enabled = true
                         end
+                    end
+                end)
+            end
+            local function DismissLoadingSkip(loadingGui)
+                if State.IsTerminated or not loadingGui or not loadingGui.Parent or activeDismissals[loadingGui] then
+                    return
+                end
+
+                activeDismissals[loadingGui] = true
+
+                task.spawn(function()
+                    local ok, err = pcall(function()
+                        local startTime = os.clock()
+
+                        while not State.IsTerminated and loadingGui and loadingGui.Parent and (os.clock() - startTime < 45) do
+                            local container = loadingGui:FindFirstChild('Container')
+                            local skipBtn = container and container:FindFirstChild('Skip')
+
+                            if skipBtn and skipBtn:IsA('GuiButton') and skipBtn.Visible then
+                                StartupBypass.ClickGuiTarget(skipBtn, 'Activated')
+                                print('[MM2 AIO] \u{41d}\u{430}\u{436}\u{430}\u{442}\u{430} \u{448}\u{442}\u{430}\u{442}\u{43d}\u{430}\u{44f} \u{43a}\u{43d}\u{43e}\u{43f}\u{43a}\u{430} Skip \u{43d}\u{430} \u{44d}\u{43a}\u{440}\u{430}\u{43d}\u{435} \u{437}\u{430}\u{433}\u{440}\u{443}\u{437}\u{43a}\u{438} \u{430}\u{441}\u{441}\u{435}\u{442}\u{43e}\u{432}.')
+
+                                break
+                            end
+
+                            task.wait(0.35)
+                        end
+                    end)
+
+                    activeDismissals[loadingGui] = nil
+
+                    if not ok then
+                        warn('[MM2 AIO] DismissLoadingSkip error: ' .. tostring(err))
                     end
                 end)
             end
@@ -2732,6 +2972,12 @@ do
                         if join then
                             DismissJoinPrompt(join)
                         end
+
+                        local loading = playerGui:FindFirstChild('Loading')
+
+                        if loading then
+                            DismissLoadingSkip(loading)
+                        end
                     end
 
                     checkScreens()
@@ -2747,6 +2993,9 @@ do
                         elseif child.Name == 'Join' or child.Name == 'JoinPhone' then
                             task.wait(0.05)
                             DismissJoinPrompt(child)
+                        elseif child.Name == 'Loading' then
+                            task.wait(0.05)
+                            DismissLoadingSkip(child)
                         end
                     end)
 
@@ -2822,6 +3071,22 @@ do
             local rt = State.rt
             local Combat = {}
 
+            local function IsKnifeTool(item)
+                if not item:IsA('Tool') then
+                    return false
+                end
+
+                local okTag, hasTag = pcall(function()
+                    return item:HasTag('Weapon_Knife')
+                end)
+
+                if okTag and hasTag then
+                    return true
+                end
+
+                return item.Name == 'Knife' or string.find(string.lower(item.Name), 'knife', 1, true) ~= nil
+            end
+
             function Combat.InspectAndEquipKnife()
                 local char = LocalPlayer.Character or rt:Character()
 
@@ -2830,7 +3095,7 @@ do
                 end
 
                 for _, item in ipairs(char:GetChildren())do
-                    if item:IsA('Tool') and (item.Name == 'Knife' or string.find(string.lower(item.Name), 'knife')) then
+                    if IsKnifeTool(item) then
                         return item
                     end
                 end
@@ -2844,16 +3109,13 @@ do
                 local knife = nil
 
                 for _, item in ipairs(backpack:GetChildren())do
-                    if item:IsA('Tool') and (item.Name == 'Knife' or string.find(string.lower(item.Name), 'knife')) then
+                    if IsKnifeTool(item) then
                         knife = item
 
                         break
                     end
                 end
 
-                if not knife then
-                    knife = backpack:FindFirstChildOfClass('Tool')
-                end
                 if not knife then
                     return nil
                 end
@@ -2921,37 +3183,15 @@ do
                 end
 
                 local mGui = pGui:FindFirstChild('MainGUI')
+                local gameObj = mGui and mGui:FindFirstChild('Game')
+                local targetFrame = gameObj and gameObj:FindFirstChild('Target3')
 
-                if mGui then
-                    local gameObj = mGui:FindFirstChild('Game')
-
-                    if gameObj then
-                        local targetFrame = gameObj:FindFirstChild('Target3') or gameObj:FindFirstChild('AssassinTarget')
-
-                        if targetFrame then
-                            local label = targetFrame:FindFirstChild('TargetName')
-
-                            if label and label:IsA('TextLabel') then
-                                return label, 'MainGUI.Game.' .. targetFrame.Name .. '.TargetName'
-                            end
-                        end
-                    end
-                end
-
-                local altFrame = pGui:FindFirstChild('AssassinTarget', true)
-
-                if altFrame then
-                    local label = altFrame:FindFirstChild('TargetName')
+                if targetFrame then
+                    local label = targetFrame:FindFirstChild('TargetName')
 
                     if label and label:IsA('TextLabel') then
-                        return label, altFrame:GetFullName() .. '.TargetName'
+                        return label, 'MainGUI.Game.Target3.TargetName'
                     end
-                end
-
-                local anyLabel = pGui:FindFirstChild('TargetName', true)
-
-                if anyLabel and anyLabel:IsA('TextLabel') then
-                    return anyLabel, anyLabel:GetFullName()
                 end
 
                 return nil, 'TargetName \u{43d}\u{435} \u{43d}\u{430}\u{439}\u{434}\u{435}\u{43d}'
@@ -3233,6 +3473,12 @@ do
                             if not isChainRunning or State.IsTerminated then
                                 return
                             end
+                            if targetName == nil and targetUserId == nil then
+                                activeTargetPlayer = nil
+                                activeTargetName = ''
+
+                                return
+                            end
 
                             local targetPlr = nil
 
@@ -3249,6 +3495,25 @@ do
                                 TryEliminateTarget(targetPlr, tostring(targetName or ''))
                             end
                         end)
+                    end
+
+                    local initName, initUid = Network.GetCurrentAssassinTarget()
+
+                    if initName or initUid then
+                        local initPlr = nil
+
+                        if initUid and initUid > 0 then
+                            initPlr = Players:GetPlayerByUserId(initUid)
+                        end
+                        if not initPlr and initName and initName ~= '' then
+                            initPlr = Players:FindFirstChild(initName) or FindPlayerByName(initName)
+                        end
+                        if initPlr then
+                            activeTargetPlayer = initPlr
+                            activeTargetName = initPlr.Name
+
+                            TryEliminateTarget(initPlr, initName or initPlr.Name)
+                        end
                     end
                     if roundEndEvent then
                         netEndConn = roundEndEvent.OnClientEvent:Connect(function(
@@ -3816,6 +4081,7 @@ do
             local Rejoin = {}
             local rejoinAttempts = 0
             local FALLBACK_MM2_PLACE_ID = 142823291
+            local TELEPORT_DATA = {Joined = true}
             local fatalErrorDetected = false
             local teleportGen = 0
 
@@ -3927,7 +4193,7 @@ do
                     State.UpdateStatus('\u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{442}\u{435}\u{43a}\u{443}\u{449}\u{438}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440} (JobId)...', Color3.fromRGB(150, 200, 255))
 
                     local ok, err = pcall(function()
-                        TeleportService:TeleportToPlaceInstance(placeId, game.JobId, LocalPlayer)
+                        TeleportService:TeleportToPlaceInstance(placeId, game.JobId, LocalPlayer, '', TELEPORT_DATA)
                     end)
 
                     if ok then
@@ -3939,7 +4205,7 @@ do
                 if not success then
                     State.UpdateStatus('\u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{43d}\u{43e}\u{432}\u{44b}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440} \u{438}\u{433}\u{440}\u{44b}...', Color3.fromRGB(150, 200, 255))
                     pcall(function()
-                        TeleportService:Teleport(placeId, LocalPlayer)
+                        TeleportService:Teleport(placeId, LocalPlayer, TELEPORT_DATA)
                     end)
                 end
 
@@ -3998,7 +4264,7 @@ do
                         GuiService:ClearError()
                     end)
                     pcall(function()
-                        TeleportService:Teleport(GetTargetPlaceId(), LocalPlayer)
+                        TeleportService:Teleport(GetTargetPlaceId(), LocalPlayer, TELEPORT_DATA)
                     end)
                     task.delay(math.min(waitSec + 5, 60), function()
                         if teleportGen == myGen then
@@ -6764,27 +7030,35 @@ do
                     end
 
                     local mapName = nil
-                    local labels = entry.textLabels
+                    local mapLbl = entry.mapNameLabel
 
-                    for j = 1, #labels do
-                        local desc = labels[j]
-
-                        if IsLabelVisibleInGui(desc, voteInfoGui) then
-                            local cleanText = string.gsub(desc.Text, '^%s*(.-)%s*$', '%1')
+                    if mapLbl then
+                        if IsLabelVisibleInGui(mapLbl, voteInfoGui) then
+                            local cleanText = string.gsub(mapLbl.Text, '^%s*(.-)%s*$', '%1')
                             local lower = string.lower(cleanText)
 
                             if cleanText ~= '' and lower ~= 'label' and not string.find(lower, 'votes') then
-                                if desc == entry.mapNameLabel or not mapName then
+                                mapName = cleanText
+                            end
+                        end
+                    else
+                        local labels = entry.textLabels
+
+                        for j = 1, #labels do
+                            local desc = labels[j]
+
+                            if IsLabelVisibleInGui(desc, voteInfoGui) then
+                                local cleanText = string.gsub(desc.Text, '^%s*(.-)%s*$', '%1')
+                                local lower = string.lower(cleanText)
+
+                                if cleanText ~= '' and lower ~= 'label' and not string.find(lower, 'votes') then
                                     mapName = cleanText
 
-                                    if desc == entry.mapNameLabel then
-                                        break
-                                    end
+                                    break
                                 end
                             end
                         end
                     end
-
                     if mapName and mapName ~= '' then
                         table.insert(allNames, mapName)
 
