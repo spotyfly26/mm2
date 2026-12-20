@@ -1039,31 +1039,57 @@ do
 
             local function ComputeMapSafeY(map)
                 local minY = nil
+                local spawns = map:FindFirstChild('Spawns')
 
-                if map:IsA('Model') then
-                    local ok, cf, size = pcall(function()
-                        return (map):GetBoundingBox()
-                    end)
+                if spawns then
+                    if spawns:IsA('BasePart') then
+                        local p = spawns.Position
 
-                    if ok and cf and size then
-                        minY = cf.Position.Y - size.Y / 2
+                        if p.Y == p.Y then
+                            minY = p.Y - spawns.Size.Y / 2
+                        end
                     end
-                else
-                    local n = 0
 
-                    for _, d in ipairs(map:GetDescendants())do
+                    for _, d in ipairs(spawns:GetDescendants())do
                         if d:IsA('BasePart') then
-                            local y = d.Position.Y - d.Size.Y / 2
+                            local p = d.Position
 
-                            if not minY or y < minY then
-                                minY = y
+                            if p.Y == p.Y then
+                                local y = p.Y - d.Size.Y / 2
+
+                                if not minY or y < minY then
+                                    minY = y
+                                end
                             end
                         end
+                    end
+                end
+                if not minY then
+                    if map:IsA('Model') then
+                        local ok, cf, size = pcall(function()
+                            return (map):GetBoundingBox()
+                        end)
 
-                        n = n + 1
+                        if ok and cf and size then
+                            minY = cf.Position.Y - size.Y / 2
+                        end
+                    else
+                        local n = 0
 
-                        if n % 400 == 0 then
-                            task.wait()
+                        for _, d in ipairs(map:GetDescendants())do
+                            if d:IsA('BasePart') then
+                                local y = d.Position.Y - d.Size.Y / 2
+
+                                if not minY or y < minY then
+                                    minY = y
+                                end
+                            end
+
+                            n = n + 1
+
+                            if n % 400 == 0 then
+                                task.wait()
+                            end
                         end
                     end
                 end
