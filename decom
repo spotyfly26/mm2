@@ -1,0 +1,190 @@
+-- MM2 Explorer + Scripts Dumper (без saveinstance, без текстур/мусора)
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+local StarterPlayer = game:GetService("StarterPlayer")
+local LocalPlayer = Players.LocalPlayer
+
+assert(typeof(writefile) == "function", "Инжектор не поддерживает writefile")
+assert(typeof(makefolder) == "function", "Инжектор не поддерживает makefolder")
+local canDecompile = (typeof(decompile) == "function")
+
+local ROOT_DIR = "MM2_Dump"
+local SCRIPTS_DIR = ROOT_DIR .. "/scripts"
+pcall(makefolder, ROOT_DIR)
+pcall(makefolder, SCRIPTS_DIR)
+
+-- Классы-мусор, которые не нужны для анализа
+local SKIP_CLASSES = {
+    Texture = true, Decal = true, SurfaceAppearance = true, SpecialMesh = true,
+    BlockMesh = true, CylinderMesh = true, FileMesh = true, MeshPart = true,
+    Part = true, WedgePart = true, CornerWedgePart = true, TrussPart = true,
+    UnionOperation = true, SpawnLocation = true, Seat = true, VehicleSeat = true,
+    ParticleEmitter = true, Trail = true, Beam = true, Fire = true, Smoke = true, Sparkles = true,
+    Sound = true, SoundGroup = true, Animation = true, Animator = true, AnimationController = true,
+    Weld = true, WeldConstraint = true, Motor6D = true, Attachment = true, AlignPosition = true,
+    AlignOrientation = true, PointLight = true, SpotLight = true, SurfaceLight = true,
+    UICorner = true, UIStroke = true, UIPadding = true, UIGradient = true,
+    UIAspectRatioConstraint = true, UISizeConstraint = true, UIListLayout = true,
+    UIGridLayout = true, UITableLayout = true, UIPageLayout = true, UIScale = true,
+    PackageLink = true, Highlight = true, SelectionBox = true,
+    Shirt = true, Pants = true, ShirtGraphic = true, Accessory = true, BodyColors = true,
+    HumanoidDescription = true, CharacterMesh = true,
+}
+
+-- Стандартные ветки Roblox / чужие GUI, которые пропускаем целиком
+local SKIP_NAMES = {
+    PlayerModule = true, RbxCharacterSounds = true, Chat = true, BubbleChat = true,
+    Freecam = true, MM2_AIO_Gui = true, TouchGui = true,
+}
+
+local REMOTE_CLASSES = {
+    RemoteEvent = true, RemoteFunction = true,
+    BindableEvent = true, BindableFunction = true,
+}
+
+local function sanitizeFileName(str)
+    local s = str:gsub("[^%w_%-%.]", "_")
+    if #s > 130 then
+        s = s:sub(1, 130)
+    end
+    return s
+end
+
+local function shouldSkipBranch(inst)
+    if SKIP_NAMES[inst.Name] then return true end
+    if inst.Parent == Workspace and inst:IsA("Model") and Players:GetPlayerFromCharacter(inst) then
+        return true
+    end
+    return false
+end
+
+local treeLines = {}
+local remoteLines = {}
+local scriptsList = {}
+local seenScripts = {}
+local visitedCount = 0
+
+local function walk(inst, depth, pathPrefix)
+    if shouldSkipBranch(inst) then return end
+
+    visitedCount = visitedCount + 1
+    if visitedCount % 500 == 0 then
+        task.wait()
+    end
+
+    local fullPath = (pathPrefix ~= "" and (pathPrefix .. "/" .. inst.Name)) or inst.Name
+    local cls = inst.ClassName
+
+    if REMOTE_CLASSES[cls] then
+        table.insert(remoteLines, string.format("[%s] %s", cls, fullPath))
+    end
+
+    if (cls == "LocalScript" or cls == "ModuleScript") and not seenScripts[inst] then
+        seenScripts[inst] = true
+        table.insert(scriptsList, { inst = inst, path = fullPath, cls = cls })
+    end
+
+    -- Записываем в дерево, если это не визуальный мусор (или если внутри есть полезные дети — ниже всё равно обойдём)
+    if not SKIP_CLASSES[cls] then
+        local extra = ""
+        if inst:IsA("ValueBase") then
+            local ok, v = pcall(function() return inst.Value end)
+            if ok and v ~= nil then
+                extra = " = " .. tostring(v):sub(1, 80)
+            end
+        elseif cls == "TextLabel" or cls == "TextButton" then
+            local ok, t = pcall(function() return inst.Text end)
+            if ok and typeof(t) == "string" and t ~= "" and #t <= 60 then
+                extra = string.format(" %q", t)
+            end
+        end
+        table.insert(treeLines, string.format("%s%s [%s]%s", string.rep("  ", depth), inst.Name, cls, extra))
+    end
+
+    -- Для Workspace не спускаемся в геометрию карт глубже 4 уровней (кроме скриптов/ремоутов/Lobby)
+    if pathPrefix:sub(1, 9) == "Workspace" and depth >= 4 and not fullPath:find("^Workspace/Lobby") then
+        for _, d in ipairs(inst:GetDescendants()) do
+            local dc = d.ClassName
+            if REMOTE_CLASSES[dc] then
+                table.insert(remoteLines, string.format("[%s] %s/%s", dc, fullPath, d.Name))
+            elseif (dc == "LocalScript" or dc == "ModuleScript") and not seenScripts[d] then
+                seenScripts[d] = true
+                table.insert(scriptsList, { inst = d, path = fullPath .. "/" .. d.Name, cls = dc })
+            end
+        end
+        return
+    end
+
+    for _, child in ipairs(inst:GetChildren()) do
+        walk(child, depth + 1, fullPath)
+    end
+end
+
+local roots = {
+    { ReplicatedFirst, "ReplicatedFirst" },
+    { ReplicatedStorage, "ReplicatedStorage" },
+    { StarterPlayer, "StarterPlayer" },
+    { StarterGui, "StarterGui" },
+    { LocalPlayer:FindFirstChild("PlayerGui"), "PlayerGui" },
+    { LocalPlayer:FindFirstChild("PlayerScripts"), "PlayerScripts" },
+    { Workspace, "Workspace" },
+}
+
+print("[MM2 Dump] 1/2 Сканирование Explorer...")
+local t0 = os.clock()
+
+for _, entry in ipairs(roots) do
+    local root, label = entry[1], entry[2]
+    if root then
+        table.insert(treeLines, "=== " .. label .. " ===")
+        for _, child in ipairs(root:GetChildren()) do
+            walk(child, 1, label)
+        end
+    end
+end
+
+table.sort(remoteLines)
+writefile(ROOT_DIR .. "/00_TREE.txt", table.concat(treeLines, "\n"))
+writefile(ROOT_DIR .. "/01_REMOTES.txt", table.concat(remoteLines, "\n"))
+print(string.format("[MM2 Dump] Дерево (%d строк) и ремоуты (%d) сохранены за %.1fs. Найдено скриптов: %d",
+    #treeLines, #remoteLines, os.clock() - t0, #scriptsList))
+
+-- 2. Декомпиляция всех найденных LocalScript и ModuleScript
+local indexLines = {}
+local usedNames = {}
+local okCount, failCount = 0, 0
+
+if not canDecompile then
+    warn("[MM2 Dump] decompile недоступен — скрипты пропущены")
+else
+    print("[MM2 Dump] 2/2 Декомпиляция скриптов...")
+    for i, item in ipairs(scriptsList) do
+        local baseName = sanitizeFileName(item.path:gsub("/", "__"))
+        local n = (usedNames[baseName] or 0) + 1
+        usedNames[baseName] = n
+        local fileName = (n == 1) and (baseName .. ".lua") or string.format("%s_%d.lua", baseName, n)
+
+        local ok, src = pcall(decompile, item.inst)
+        if ok and typeof(src) == "string" and #src > 0 then
+            okCount = okCount + 1
+            local header = string.format("-- Path: %s [%s]\n\n", item.path, item.cls)
+            pcall(writefile, SCRIPTS_DIR .. "/" .. fileName, header .. src)
+            table.insert(indexLines, string.format("[OK]   %s  |  %s (%d B)", fileName, item.path, #src))
+        else
+            failCount = failCount + 1
+            table.insert(indexLines, string.format("[FAIL] %s  |  %s (%s)", fileName, item.path, tostring(src)))
+        end
+
+        if i % 10 == 0 or i == #scriptsList then
+            print(string.format("[MM2 Dump] Скрипты: %d / %d (OK: %d, FAIL: %d)", i, #scriptsList, okCount, failCount))
+        end
+        task.wait(0.05)
+    end
+end
+
+writefile(ROOT_DIR .. "/02_SCRIPTS_INDEX.txt", table.concat(indexLines, "\n"))
+print(string.format("[MM2 Dump] ГОТОВО за %.1fs! Папка: %s/ (OK: %d, FAIL: %d)",
+    os.clock() - t0, ROOT_DIR, okCount, failCount))
