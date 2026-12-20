@@ -6026,7 +6026,7 @@ do
                 local lastHijackCheck = 0
                 local hum = char:FindFirstChildOfClass('Humanoid')
 
-                while not State.IsTerminated and SETTINGS.AutoFarmEnabled and char and char.PrimaryPart and State.CurrentState == State.Action do
+                while not State.IsTerminated and SETTINGS.AutoFarmEnabled and not State.BagIsFull and char and char.PrimaryPart and State.CurrentState == State.Action do
                     local now = os.clock()
 
                     if now - flyStart > 6 then
@@ -6086,7 +6086,7 @@ do
 
                         local waitStart = os.clock()
 
-                        while not coinRemoved and rt.touchedCoins[targetCoin] ~= 'collected' and (os.clock() - waitStart < 0.25) and not State.IsTerminated and SETTINGS.AutoFarmEnabled do
+                        while not coinRemoved and rt.touchedCoins[targetCoin] ~= 'collected' and (os.clock() - waitStart < 0.25) and not State.IsTerminated and SETTINGS.AutoFarmEnabled and not State.BagIsFull do
                             RunService.Heartbeat:Wait()
                         end
 
@@ -6214,7 +6214,7 @@ do
 
                         local pickedUp, wasHijacked = moveToPositionPhysically(targetBasePart.Position, targetCoin, bv, bg, isBorrowed)
 
-                        if not SETTINGS.AutoFarmEnabled or State.IsTerminated then
+                        if not SETTINGS.AutoFarmEnabled or State.IsTerminated or State.BagIsFull then
                             break
                         end
                         if pickedUp and rt.touchedCoins[targetCoin] == 'pending' then
