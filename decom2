@@ -1,0 +1,83 @@
+-- Work at a Pizza Place: довыгрузка 11 ключевых скриптов с автоповтором
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local StarterPlayerScripts = StarterPlayer:WaitForChild("StarterPlayerScripts")
+
+assert(typeof(decompile) == "function", "decompile недоступен")
+assert(typeof(writefile) == "function", "writefile недоступен")
+assert(typeof(makefolder) == "function", "makefolder недоступен")
+
+local OUT_DIR = "Pizza_CoreDump"
+pcall(makefolder, OUT_DIR)
+
+local function findPath(root, parts)
+    local cur = root
+    for _, name in ipairs(parts) do
+        if not cur then return nil end
+        cur = cur:FindFirstChild(name)
+    end
+    return cur
+end
+
+local targets = {
+    { "LocalMain",      findPath(StarterPlayerScripts, { "LocalMain" }) },
+    { "WorkTool",       findPath(PlayerGui, { "WorkTool" }) },
+    { "Network",        findPath(ReplicatedStorage, { "LibraryFolder", "Network" }) },
+    { "Utility",        findPath(ReplicatedStorage, { "LibraryFolder", "Utilities", "Utility" }) },
+    { "Enums",          findPath(ReplicatedStorage, { "Enums" }) },
+    { "CustomerDialog", findPath(ReplicatedStorage, { "CustomerDialog" }) },
+    { "NPCDialog",      findPath(PlayerGui, { "MainGui", "Prompts", "CustomerDialog", "NPCDialog" }) },
+    { "ChooseJob",      findPath(PlayerGui, { "ChooseJob", "ChooseJob", "ChooseJob" }) },
+    { "VehicleLocal",   findPath(StarterPlayerScripts, { "VehicleLocal" }) },
+    { "Backpack",       findPath(PlayerGui, { "MainGui", "Menu", "Backpack", "Backpack" }) },
+    { "LocalTutorial",  findPath(PlayerGui, { "MainGui", "Prompts", "TutorialContainer", "Tutorial", "LocalTutorial" }) },
+}
+
+local function isApiError(src)
+    if typeof(src) ~= "string" or #src < 80 then
+        return true
+    end
+    if src:find("api request error", 1, true) or src:find("no response", 1, true) then
+        return true
+    end
+    return false
+end
+
+local okCount, failCount = 0, 0
+print("[Pizza CoreDump] Старт выгрузки " .. #targets .. " скриптов...")
+
+for i, entry in ipairs(targets) do
+    local name, inst = entry[1], entry[2]
+    if not inst then
+        warn(string.format("[Pizza CoreDump] %d/%d MISSING: %s", i, #targets, name))
+        failCount = failCount + 1
+    else
+        local saved = false
+        local lastErr = ""
+        for attempt = 1, 3 do
+            local ok, src = pcall(decompile, inst)
+            if ok and not isApiError(src) then
+                local header = string.format("-- Path: %s [%s]\n\n", inst:GetFullName(), inst.ClassName)
+                writefile(OUT_DIR .. "/" .. name .. ".lua", header .. src)
+                print(string.format("[Pizza CoreDump] %d/%d OK: %s (%d B, попытка %d)", i, #targets, name, #src, attempt))
+                okCount = okCount + 1
+                saved = true
+                break
+            else
+                lastErr = tostring(src):gsub("%s+", " "):sub(1, 80)
+                print(string.format("[Pizza CoreDump] %d/%d retry %d/3: %s (%s)", i, #targets, attempt, name, lastErr))
+                task.wait(2.5 * attempt)
+            end
+        end
+        if not saved then
+            warn(string.format("[Pizza CoreDump] %d/%d FAIL: %s (%s)", i, #targets, name, lastErr))
+            failCount = failCount + 1
+        end
+        task.wait(2)
+    end
+end
+
+print(string.format("[Pizza CoreDump] ГОТОВО! OK: %d, FAIL: %d -> папка %s/", okCount, failCount, OUT_DIR))
