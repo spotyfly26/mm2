@@ -2181,7 +2181,12 @@ do
                             return
                         end
 
+                        MapTracker.DoForceCheckMap()
                         GameUiTracker.OnCoinsStarted(bagsData)
+
+                        if SETTINGS.AutoFarmEnabled and State.CurrentState ~= State.Action and Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() then
+                            State.ChangeState(State.Action)
+                        end
                     end))
                 end
 
@@ -6288,7 +6293,7 @@ do
 
                 State.UpdateStatus('\u{424}\u{430}\u{440}\u{43c}: \u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{43d}\u{430}\u{447}\u{430}\u{43b}\u{430} \u{440}\u{430}\u{443}\u{43d}\u{434}\u{430}', Color3.fromRGB(150, 150, 150))
 
-                while not State.IsTerminated and SETTINGS.AutoFarmEnabled do
+                while not State.IsTerminated and SETTINGS.AutoFarmEnabled and State.CurrentState == State.WaitingForRound do
                     if Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() then
                         State.ChangeState(State.Action)
 
@@ -6301,19 +6306,20 @@ do
             local function waitForRoundEnd()
                 State.UpdateStatus('\u{424}\u{430}\u{440}\u{43c}: \u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{43a}\u{43e}\u{43d}\u{446}\u{430} \u{438}\u{433}\u{440}\u{44b}', Color3.fromRGB(255, 150, 50))
 
-                while not State.IsTerminated and SETTINGS.AutoFarmEnabled do
+                while not State.IsTerminated and SETTINGS.AutoFarmEnabled and State.CurrentState == State.WaitingForRoundEnd do
                     if not Network.RoundInProgress() then
                         break
                     end
 
-                    task.wait(0.5)
+                    task.wait(0.25)
                 end
 
                 if not SETTINGS.AutoFarmEnabled or State.IsTerminated then
                     return
                 end
-
-                State.ChangeState(State.WaitingForRound)
+                if State.CurrentState == State.WaitingForRoundEnd then
+                    State.ChangeState(State.WaitingForRound)
+                end
             end
             local function RunFarmCycle()
                 while not State.IsTerminated do
@@ -6382,9 +6388,9 @@ do
 
                     State.PruneActiveConnections()
 
-                    if Network.RoundInProgress() then
+                    if Network.RoundInProgress() and State.CurrentState == State.Action then
                         State.ChangeState(State.WaitingForRoundEnd)
-                    else
+                    elseif not Network.RoundInProgress() then
                         State.ChangeState(State.WaitingForRound)
                     end
                 end))
