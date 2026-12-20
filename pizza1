@@ -1,0 +1,184 @@
+-- Work at a Pizza Place: Module Dumper + Clean Remote Logger
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ENV = (typeof(getgenv) == "function" and getgenv()) or _G
+if typeof(ENV.PizzaDiag_Stop) == "function" then
+    pcall(ENV.PizzaDiag_Stop)
+end
+
+assert(typeof(writefile) == "function", "writefile недоступен")
+assert(typeof(appendfile) == "function", "appendfile недоступен")
+assert(typeof(makefolder) == "function", "makefolder недоступен")
+
+local OUT_DIR = "Pizza_Diag"
+local MOD_FILE = OUT_DIR .. "/01_MODULES.txt"
+local LOG_FILE = OUT_DIR .. "/02_REMOTES_LOG.txt"
+pcall(makefolder, OUT_DIR)
+
+-- === Форматирование значений ===
+local function fmtVal(v, depth, maxKeys)
+    depth = depth or 0
+    maxKeys = maxKeys or 25
+    local t = typeof(v)
+    if t == "nil" then
+        return "nil"
+    elseif t == "string" then
+        if #v > 120 then v = v:sub(1, 120) .. "..." end
+        return string.format("%q", v)
+    elseif t == "number" then
+        return tostring(math.floor(v * 1000 + 0.5) / 1000)
+    elseif t == "boolean" then
+        return tostring(v)
+    elseif t == "Vector3" then
+        return string.format("V3(%.1f, %.1f, %.1f)", v.X, v.Y, v.Z)
+    elseif t == "CFrame" then
+        local p = v.Position
+        return string.format("CF(%.1f, %.1f, %.1f)", p.X, p.Y, p.Z)
+    elseif t == "Instance" then
+        return string.format("<%s:%s>", v.ClassName, v:GetFullName())
+    elseif t == "function" then
+        return "<function>"
+    elseif t == "table" then
+        if depth >= 3 then return "{...}" end
+        local parts = {}
+        local n = 0
+        for k, val in pairs(v) do
+            n = n + 1
+            if n > maxKeys then
+                table.insert(parts, "...(+" .. tostring(n) .. ")")
+                break
+            end
+            table.insert(parts, tostring(k) .. "=" .. fmtVal(val, depth + 1, maxKeys))
+        end
+        return "{" .. table.concat(parts, ", ") .. "}"
+    else
+        return string.format("<%s:%s>", t, tostring(v))
+    end
+end
+
+-- === ЧАСТЬ 1: Дамп ModuleScript через require ===
+local function findPath(root, parts)
+    local cur = root
+    for _, name in ipairs(parts) do
+        if not cur then return nil end
+        cur = cur:FindFirstChild(name)
+    end
+    return cur
+end
+
+local modTargets = {
+    { "Enums",          findPath(ReplicatedStorage, { "Enums" }) },
+    { "CustomerDialog", findPath(ReplicatedStorage, { "CustomerDialog" }) },
+    { "Utility",        findPath(ReplicatedStorage, { "LibraryFolder", "Utilities", "Utility" }) },
+    { "Network",        findPath(ReplicatedStorage, { "LibraryFolder", "Network" }) },
+}
+
+local modLines = { "=== PIZZA MODULES REQUIRE DUMP ===" }
+for _, entry in ipairs(modTargets) do
+    local name, inst = entry[1], entry[2]
+    table.insert(modLines, "\n--- " .. name .. " ---")
+    if not inst then
+        table.insert(modLines, "MISSING")
+    else
+        local ok, res = pcall(require, inst)
+        if not ok then
+            table.insert(modLines, "REQUIRE ERROR: " .. tostring(res))
+        elseif typeof(res) == "table" then
+            local keys = {}
+            for k in pairs(res) do table.insert(keys, k) end
+            table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+            for _, k in ipairs(keys) do
+                table.insert(modLines, string.format("  %s = %s", tostring(k), fmtVal(res[k], 0, 40)))
+            end
+        else
+            table.insert(modLines, fmtVal(res, 0, 40))
+        end
+    end
+end
+
+writefile(MOD_FILE, table.concat(modLines, "\n"))
+print("[PizzaDiag] Модули сохранены в " .. MOD_FILE .. " (" .. #modLines .. " строк)")
+
+-- === ЧАСТЬ 2: Логгер FireServer / InvokeServer ===
+local IGNORE_REMOTES = {
+    GetPing = true, GetLocalTime = true, PlaySound = true, StopSound = true,
+    PlayAnimation = true, StopAnimation = true, AnimationStarted = true, AnimationStopped = true,
+    DefaultServerSoundEvent = true, TypingAnimationEnabled = true,
+    UpdateBillboards = true, DestroyBillboards = true, WhistleNotePlayed = true,
+}
+
+local THROTTLE_REMOTES = {
+    UpdateObjectProperty = 0.35,
+}
+
+local lastLogTime = {}
+local startClock = os.clock()
+local isStopped = false
+local inHook = false
+
+writefile(LOG_FILE, "=== PIZZA REMOTE LOG STARTED ===\n")
+
+local function describeRemote(inst)
+    local full = inst:GetFullName()
+    if inst.Name == "" and inst.Parent then
+        local idx = table.find(inst.Parent:GetChildren(), inst)
+        return string.format("%s[#%s]", inst.Parent:GetFullName(), tostring(idx))
+    end
+    return full
+end
+
+local function logRemote(method, inst, ...)
+    if isStopped then return end
+    if IGNORE_REMOTES[inst.Name] then return end
+
+    local throttle = THROTTLE_REMOTES[inst.Name]
+    if throttle then
+        local now = os.clock()
+        if lastLogTime[inst] and (now - lastLogTime[inst]) < throttle then
+            return
+        end
+        lastLogTime[inst] = now
+    end
+
+    local n = select("#", ...)
+    local args = { ... }
+    local parts = {}
+    for i = 1, n do
+        table.insert(parts, string.format("#%d=%s", i, fmtVal(args[i], 0, 15)))
+    end
+
+    local line = string.format("[+%06.2fs] %s | %s | (%d) %s",
+        os.clock() - startClock, method, describeRemote(inst), n, table.concat(parts, " | "))
+    print(line)
+    pcall(appendfile, LOG_FILE, line .. "\n")
+end
+
+local hasHook = (typeof(hookmetamethod) == "function")
+local hasGetMethod = (typeof(getnamecallmethod) == "function")
+if not hasHook or not hasGetMethod then
+    warn("[PizzaDiag] Инжектор не поддерживает hookmetamethod/getnamecallmethod — логгер ремоутов не запущен, но 01_MODULES.txt уже готов!")
+    return
+end
+
+local wrap = (typeof(newcclosure) == "function") and newcclosure or function(f) return f end
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+    if not isStopped and not inHook and (typeof(checkcaller) ~= "function" or not checkcaller()) then
+        local method = getnamecallmethod()
+        if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" then
+            if self:IsA("RemoteEvent") or self:IsA("RemoteFunction") then
+                inHook = true
+                pcall(logRemote, method, self, ...)
+                inHook = false
+            end
+        end
+    end
+    return oldNamecall(self, ...)
+end))
+
+ENV.PizzaDiag_Stop = function()
+    isStopped = true
+    print("[PizzaDiag] Логгер остановлен.")
+end
+
+print("[PizzaDiag] Логгер запущен! Делай по 1 действию в каждой профессии. Стоп: _G.PizzaDiag_Stop()")
