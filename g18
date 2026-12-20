@@ -12,6 +12,7 @@ do
             Config.MAP_SIZES_FILE = Config.CONFIG_FOLDER .. '/map_sizes.json'
             Config.LEGACY_MAP_SIZES_FILE = 'mm2_map_sizes.json'
             Config.SPAWNS_SCHEMA_KEY = '_spawns'
+            Config.MAP_BLACKLIST_VALUE = -1
             Config.PROFILE_FILE = Config.CONFIG_FOLDER .. '/profile.json'
             Config.MapSizesCache = {}
 
@@ -107,11 +108,15 @@ do
                                 local cleanData = {}
 
                                 for k, v in pairs(data)do
-                                    if typeof(k) == 'string' and k ~= Config.SPAWNS_SCHEMA_KEY and typeof(v) == 'number' and v == v and v > 0 then
+                                    if typeof(k) == 'string' and k ~= Config.SPAWNS_SCHEMA_KEY and typeof(v) == 'number' and v == v then
                                         local normKey = Config.NormalizeMapKey(k)
 
                                         if normKey ~= '' then
-                                            cleanData[normKey] = math.floor(v + 0.5)
+                                            if v > 0 then
+                                                cleanData[normKey] = math.floor(v + 0.5)
+                                            elseif v == Config.MAP_BLACKLIST_VALUE then
+                                                cleanData[normKey] = Config.MAP_BLACKLIST_VALUE
+                                            end
                                         end
                                     end
                                 end
@@ -124,19 +129,8 @@ do
 
                 return {}
             end
-            function Config.SaveMapSize(mapName, area)
-                if not mapName or mapName == '' or not area or area <= 0 then
-                    return
-                end
 
-                local key = Config.NormalizeMapKey(mapName)
-
-                if key == '' or Config.MapSizesCache[key] == area then
-                    return
-                end
-
-                Config.MapSizesCache[key] = area
-
+            local function WriteMapSizesFile()
                 local wf = writefile or (syn and syn.writefile)
 
                 if typeof(wf) == 'function' then
@@ -155,6 +149,58 @@ do
                         wf(savePath, jsonStr)
                     end)
                 end
+            end
+
+            function Config.SaveMapSize(mapName, area)
+                if not mapName or mapName == '' or not area or area <= 0 then
+                    return
+                end
+
+                local key = Config.NormalizeMapKey(mapName)
+
+                if key == '' or Config.MapSizesCache[key] == area then
+                    return
+                end
+
+                Config.MapSizesCache[key] = area
+
+                WriteMapSizesFile()
+            end
+            function Config.IsMapBlacklisted(mapName)
+                if not mapName or mapName == '' then
+                    return false
+                end
+
+                local key = Config.NormalizeMapKey(mapName)
+
+                if key == '' then
+                    return false
+                end
+
+                return Config.MapSizesCache[key] == Config.MAP_BLACKLIST_VALUE
+            end
+            function Config.BlacklistMap(mapName)
+                if not mapName or mapName == '' then
+                    return false
+                end
+
+                local key = Config.NormalizeMapKey(mapName)
+
+                if key == '' then
+                    return false
+                end
+
+                local existing = Config.MapSizesCache[key]
+
+                if existing and (existing > 0 or existing == Config.MAP_BLACKLIST_VALUE) then
+                    return false
+                end
+
+                Config.MapSizesCache[key] = Config.MAP_BLACKLIST_VALUE
+
+                WriteMapSizesFile()
+
+                return true
             end
             function Config.ClampNumber(val, minVal, maxVal, defaultVal)
                 if typeof(val) ~= 'number' or val ~= val then
@@ -382,6 +428,8 @@ do
             State.ActiveCurrencyName = 'Coin'
             State.BagCoinCount = 0
             State.HasVoted = false
+            State.LastVoteMapKeys = {}
+            State.LastVoteScanTime = 0
             State.ScreenGui = nil
             State.MainFrame = nil
             State.InitialBypassActive = false
@@ -746,14 +794,28 @@ do
 
                 local key = Config.NormalizeMapKey(rawName)
 
-                if key == '' or (Config.MapSizesCache[key] and Config.MapSizesCache[key] > 0) then
+                if key == '' then
+                    return
+                end
+
+                local existing = Config.MapSizesCache[key]
+
+                if existing and (existing > 0 or existing == Config.MAP_BLACKLIST_VALUE) then
                     return
                 end
 
                 task.spawn(function()
                     local spawns = mapInstance:FindFirstChild('Spawns') or mapInstance:WaitForChild('Spawns', 10)
 
-                    if not spawns or State.IsTerminated or not mapInstance.Parent then
+                    if not spawns then
+                        if not State.IsTerminated and mapInstance.Parent == Workspace and Config.BlacklistMap(rawName) then
+                            print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", rawName, Config.MAP_SIZES_FILE))
+                            State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns)", rawName), Color3.fromRGB(255, 170, 80))
+                        end
+
+                        return
+                    end
+                    if State.IsTerminated or not mapInstance.Parent then
                         return
                     end
 
@@ -762,7 +824,10 @@ do
                     if State.IsTerminated or not mapInstance.Parent then
                         return
                     end
-                    if Config.MapSizesCache[key] and Config.MapSizesCache[key] > 0 then
+
+                    local curExisting = Config.MapSizesCache[key]
+
+                    if curExisting and (curExisting > 0 or curExisting == Config.MAP_BLACKLIST_VALUE) then
                         return
                     end
 
@@ -772,6 +837,9 @@ do
                         Config.SaveMapSize(rawName, area)
                         print(string.format("[MM2 AIO] \u{41d}\u{43e}\u{432}\u{430}\u{44f} \u{43a}\u{430}\u{440}\u{442}\u{430} '%s' \u{437}\u{430}\u{43c}\u{435}\u{440}\u{435}\u{43d}\u{430} \u{43f}\u{43e} Spawns XZ: %d \u{43a}\u{432}. \u{441}\u{442}\u{443}\u{434}\u{43e}\u{432}. \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", rawName, area, Config.MAP_SIZES_FILE))
                         State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' = %d \u{441}\u{442}\u{443}\u{434}\u{43e}\u{432}", rawName, area), Color3.fromRGB(100, 255, 150))
+                    elseif mapInstance.Parent == Workspace and Config.BlacklistMap(rawName) then
+                        print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} \u{432}\u{430}\u{43b}\u{438}\u{434}\u{43d}\u{44b}\u{445} Spawns). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", rawName, Config.MAP_SIZES_FILE))
+                        State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns)", rawName), Color3.fromRGB(255, 170, 80))
                     end
                 end)
             end
@@ -1377,6 +1445,17 @@ do
                     table.insert(candidateConnections[child], ancConn)
                     task.delay(15, function()
                         DisconnectCandidate(child)
+
+                        if not State.IsTerminated and CurrentMapInstance == nil and child and child.Parent == Workspace and not child:FindFirstChild('Spawns') and not child:FindFirstChild('CoinContainer') then
+                            local key = Config.NormalizeMapKey(child.Name)
+
+                            if key ~= '' and State.LastVoteMapKeys[key] and (os.clock() - State.LastVoteScanTime <= 90) then
+                                if Config.BlacklistMap(child.Name) then
+                                    print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", child.Name, Config.MAP_SIZES_FILE))
+                                    State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns)", child.Name), Color3.fromRGB(255, 170, 80))
+                                end
+                            end
+                        end
                     end)
                 end
             end
@@ -6654,6 +6733,10 @@ do
             end
 
             function AutoVote.GetMapPriority(mapName)
+                if Config.IsMapBlacklisted(mapName) then
+                    return math.huge, true
+                end
+
                 local key = Config.NormalizeMapKey(mapName)
                 local cachedArea = Config.MapSizesCache[key]
 
@@ -6716,7 +6799,12 @@ do
                 return currentMaps, sessionStr
             end
             function AutoVote.Init()
-                State.RegisterCleanup(ClearVotePadsCache)
+                State.RegisterCleanup(function()
+                    ClearVotePadsCache()
+                    table.clear(State.LastVoteMapKeys)
+
+                    State.LastVoteScanTime = 0
+                end)
                 task.spawn(function()
                     local wasVisible = false
 
@@ -6776,10 +6864,29 @@ do
                             continue
                         end
 
+                        table.clear(State.LastVoteMapKeys)
+
+                        for _, name in ipairs(mapNames)do
+                            local key = Config.NormalizeMapKey(name)
+
+                            if key ~= '' then
+                                State.LastVoteMapKeys[key] = true
+                            end
+                        end
+
+                        State.LastVoteScanTime = os.clock()
+
                         local unknownMaps = {}
                         local knownMaps = {}
+                        local blacklistedCount = 0
 
                         for name, tpCFrame in pairs(availableMaps)do
+                            if Config.IsMapBlacklisted(name) then
+                                blacklistedCount = blacklistedCount + 1
+
+                                continue
+                            end
+
                             local priority, isKnown = AutoVote.GetMapPriority(name)
 
                             if not isKnown then
@@ -6794,6 +6901,16 @@ do
                                     cframe = tpCFrame,
                                 })
                             end
+                        end
+
+                        if #unknownMaps == 0 and #knownMaps == 0 and blacklistedCount > 0 then
+                            State.HasVoted = true
+                            wasVisible = true
+
+                            State.UpdateStatus('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: \u{432}\u{441}\u{435} \u{43a}\u{430}\u{440}\u{442}\u{44b} \u{432} \u{427}\u{421}, \u{43f}\u{440}\u{43e}\u{43f}\u{443}\u{441}\u{43a}', Color3.fromRGB(255, 170, 80))
+                            task.wait(1)
+
+                            continue
                         end
 
                         local bestMap = nil
