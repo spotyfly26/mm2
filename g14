@@ -2258,22 +2258,41 @@ do
                 end
 
                 local found = nil
-                local direct = ReplicatedStorage:FindFirstChild(name)
+                local remotes = ReplicatedStorage:FindFirstChild('Remotes')
 
-                if direct and direct:IsA('RemoteEvent') then
-                    found = direct
-                else
-                    local deep = ReplicatedStorage:FindFirstChild(name, true)
+                if remotes then
+                    local gameplay = remotes:FindFirstChild('Gameplay')
+                    local inGameplay = gameplay and gameplay:FindFirstChild(name)
 
-                    if deep then
-                        if deep:IsA('RemoteEvent') then
-                            found = deep
-                        else
-                            for _, item in ipairs(ReplicatedStorage:GetDescendants())do
-                                if item:IsA('RemoteEvent') and item.Name == name then
-                                    found = item
+                    if inGameplay and inGameplay:IsA('RemoteEvent') then
+                        found = inGameplay
+                    else
+                        local extras = remotes:FindFirstChild('Extras')
+                        local inExtras = extras and extras:FindFirstChild(name)
 
-                                    break
+                        if inExtras and inExtras:IsA('RemoteEvent') then
+                            found = inExtras
+                        end
+                    end
+                end
+                if not found then
+                    local direct = ReplicatedStorage:FindFirstChild(name)
+
+                    if direct and direct:IsA('RemoteEvent') then
+                        found = direct
+                    else
+                        local deep = ReplicatedStorage:FindFirstChild(name, true)
+
+                        if deep then
+                            if deep:IsA('RemoteEvent') then
+                                found = deep
+                            else
+                                for _, item in ipairs(ReplicatedStorage:GetDescendants())do
+                                    if item:IsA('RemoteEvent') and item.Name == name then
+                                        found = item
+
+                                        break
+                                    end
                                 end
                             end
                         end
@@ -2771,8 +2790,8 @@ do
 
                 activeDismissals[devSelectGui] = true
 
-                print('[MM2 AIO] \u{41e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{435}\u{43d} \u{44d}\u{43a}\u{440}\u{430}\u{43d} \u{432}\u{44b}\u{431}\u{43e}\u{440}\u{430} \u{443}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{441}\u{442}\u{432}\u{430} (DeviceSelect). \u{417}\u{430}\u{43f}\u{443}\u{441}\u{43a} \u{446}\u{438}\u{43a}\u{43b}\u{430} \u{430}\u{432}\u{442}\u{43e}\u{432}\u{44b}\u{431}\u{43e}\u{440}\u{430} Phone...')
-                State.UpdateStatus('\u{412}\u{44b}\u{431}\u{43e}\u{440} \u{443}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{441}\u{442}\u{432}\u{430}: Phone...', Color3.fromRGB(120, 200, 255))
+                print('[MM2 AIO] \u{41e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{435}\u{43d} \u{44d}\u{43a}\u{440}\u{430}\u{43d} \u{432}\u{44b}\u{431}\u{43e}\u{440}\u{430} \u{443}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{441}\u{442}\u{432}\u{430} (DeviceSelect). \u{417}\u{430}\u{43f}\u{443}\u{441}\u{43a} \u{446}\u{438}\u{43a}\u{43b}\u{430} \u{430}\u{432}\u{442}\u{43e}\u{432}\u{44b}\u{431}\u{43e}\u{440}\u{430} Tablet...')
+                State.UpdateStatus('\u{412}\u{44b}\u{431}\u{43e}\u{440} \u{443}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{441}\u{442}\u{432}\u{430}: Tablet...', Color3.fromRGB(120, 200, 255))
 
                 State.InitialBypassActive = true
 
@@ -2784,7 +2803,7 @@ do
 
                 if changeDevRemote then
                     pcall(function()
-                        changeDevRemote:FireServer('Phone')
+                        changeDevRemote:FireServer('Tablet')
                     end)
                 end
 
@@ -2794,8 +2813,8 @@ do
 
                         while not State.IsTerminated and devSelectGui and devSelectGui.Parent and (os.clock() - startTime < 15) do
                             local container = devSelectGui:FindFirstChild('Container')
-                            local phone = container and (container:FindFirstChild('Phone') or container:FindFirstChild('Tablet'))
-                            local btn = phone and phone:FindFirstChild('Button')
+                            local tablet = container and (container:FindFirstChild('Tablet') or container:FindFirstChild('Phone'))
+                            local btn = tablet and tablet:FindFirstChild('Button')
 
                             if btn then
                                 local btnTarget = btn
@@ -3103,13 +3122,13 @@ do
                     local gameObj = mGui:FindFirstChild('Game')
 
                     if gameObj then
-                        local targetFrame = gameObj:FindFirstChild('AssassinTarget')
+                        local targetFrame = gameObj:FindFirstChild('Target3') or gameObj:FindFirstChild('AssassinTarget')
 
                         if targetFrame then
                             local label = targetFrame:FindFirstChild('TargetName')
 
                             if label and label:IsA('TextLabel') then
-                                return label, 'MainGUI.Game.AssassinTarget.TargetName'
+                                return label, 'MainGUI.Game.' .. targetFrame.Name .. '.TargetName'
                             end
                         end
                     end
@@ -6770,7 +6789,7 @@ do
                     if pad:IsA('BasePart') or pad:IsA('Model') then
                         candidatePads = candidatePads + 1
 
-                        local voteInfoGui = pad:FindFirstChild('VoteInfoGui', true)
+                        local voteInfoGui = pad:FindFirstChild('VoteInfoGui') or pad:FindFirstChild('VoteInfoGui', true)
 
                         if voteInfoGui then
                             local padPart = nil
@@ -6785,13 +6804,21 @@ do
                             if padPart then
                                 local textLabels = {}
                                 local mapNameLabel = nil
+                                local container = voteInfoGui:FindFirstChild('Container')
+                                local directMapName = container and container:FindFirstChild('MapName')
 
-                                for _, desc in ipairs(voteInfoGui:GetDescendants())do
-                                    if desc:IsA('TextLabel') then
-                                        table.insert(textLabels, desc)
+                                if directMapName and directMapName:IsA('TextLabel') then
+                                    mapNameLabel = directMapName
 
-                                        if desc.Name == 'MapName' and not mapNameLabel then
-                                            mapNameLabel = desc
+                                    table.insert(textLabels, directMapName)
+                                else
+                                    for _, desc in ipairs(voteInfoGui:GetDescendants())do
+                                        if desc:IsA('TextLabel') then
+                                            table.insert(textLabels, desc)
+
+                                            if desc.Name == 'MapName' and not mapNameLabel then
+                                                mapNameLabel = desc
+                                            end
                                         end
                                     end
                                 end
