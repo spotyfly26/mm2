@@ -1,0 +1,153 @@
+-- Work at a Pizza Place: Bytecode Dumper + hookfunction Remote Logger
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local StarterPlayerScripts = StarterPlayer:WaitForChild("StarterPlayerScripts")
+
+local ENV = (typeof(getgenv) == "function" and getgenv()) or _G
+if typeof(ENV.PizzaHook_Stop) == "function" then
+    pcall(ENV.PizzaHook_Stop)
+end
+
+local OUT_DIR = "Pizza_Diag"
+local BC_DIR = OUT_DIR .. "/bytecode"
+local LOG_FILE = OUT_DIR .. "/02_REMOTES_LOG.txt"
+pcall(makefolder, OUT_DIR)
+pcall(makefolder, BC_DIR)
+
+-- === 1. Мгновенный дамп байткода 10 ключевых скриптов (без облачного API) ===
+local function findPath(root, parts)
+    local cur = root
+    for _, name in ipairs(parts) do
+        if not cur then return nil end
+        cur = cur:FindFirstChild(name)
+    end
+    return cur
+end
+
+local bcTargets = {
+    { "LocalMain",      findPath(StarterPlayerScripts, { "LocalMain" }) },
+    { "WorkTool",       findPath(PlayerGui, { "WorkTool" }) },
+    { "Network",        findPath(ReplicatedStorage, { "LibraryFolder", "Network" }) },
+    { "Utility",        findPath(ReplicatedStorage, { "LibraryFolder", "Utilities", "Utility" }) },
+    { "Enums",          findPath(ReplicatedStorage, { "Enums" }) },
+    { "CustomerDialog", findPath(ReplicatedStorage, { "CustomerDialog" }) },
+    { "ChooseJob",      findPath(PlayerGui, { "ChooseJob", "ChooseJob", "ChooseJob" }) },
+    { "VehicleLocal",   findPath(StarterPlayerScripts, { "VehicleLocal" }) },
+    { "Backpack",       findPath(PlayerGui, { "MainGui", "Menu", "Backpack", "Backpack" }) },
+    { "LocalTutorial",  findPath(PlayerGui, { "MainGui", "Prompts", "TutorialContainer", "Tutorial", "LocalTutorial" }) },
+}
+
+local bcOk = 0
+for _, entry in ipairs(bcTargets) do
+    local name, inst = entry[1], entry[2]
+    if inst then
+        local ok, bc = pcall(getscriptbytecode, inst)
+        if ok and typeof(bc) == "string" and #bc > 0 then
+            writefile(BC_DIR .. "/" .. name .. ".luac", bc)
+            bcOk = bcOk + 1
+            print(string.format("[PizzaBC] OK: %s.luac (%d B)", name, #bc))
+        else
+            warn(string.format("[PizzaBC] FAIL: %s (%s)", name, tostring(bc)))
+        end
+    else
+        warn("[PizzaBC] MISSING: " .. name)
+    end
+end
+print(string.format("[PizzaBC] Байткод готов: %d/%d -> %s/", bcOk, #bcTargets, BC_DIR))
+
+-- === 2. hookfunction-логгер на FireServer / InvokeServer ===
+local IGNORE = {
+    GetPing = true, GetLocalTime = true, PlaySound = true, StopSound = true,
+    PlayAnimation = true, StopAnimation = true, AnimationStarted = true, AnimationStopped = true,
+    DefaultServerSoundEvent = true, TypingAnimationEnabled = true,
+    UpdateBillboards = true, DestroyBillboards = true, WhistleNotePlayed = true,
+}
+local THROTTLE = { UpdateObjectProperty = 0.35 }
+local lastLog = {}
+local startClock = os.clock()
+local isStopped = false
+local inHook = false
+
+writefile(LOG_FILE, "=== PIZZA HOOKFUNCTION REMOTE LOG ===\n")
+
+local function fmtVal(v, depth)
+    depth = depth or 0
+    local t = typeof(v)
+    if t == "nil" then return "nil"
+    elseif t == "string" then return string.format("%q", #v > 100 and (v:sub(1, 100) .. "...") or v)
+    elseif t == "number" then return tostring(math.floor(v * 1000 + 0.5) / 1000)
+    elseif t == "boolean" then return tostring(v)
+    elseif t == "Vector3" then return string.format("V3(%.1f,%.1f,%.1f)", v.X, v.Y, v.Z)
+    elseif t == "CFrame" then local p = v.Position; return string.format("CF(%.1f,%.1f,%.1f)", p.X, p.Y, p.Z)
+    elseif t == "Instance" then return string.format("<%s:%s>", v.ClassName, v:GetFullName())
+    elseif t == "table" then
+        if depth >= 2 then return "{...}" end
+        local parts, n = {}, 0
+        for k, val in pairs(v) do
+            n = n + 1
+            if n > 12 then table.insert(parts, "..."); break end
+            table.insert(parts, tostring(k) .. "=" .. fmtVal(val, depth + 1))
+        end
+        return "{" .. table.concat(parts, ", ") .. "}"
+    else return string.format("<%s:%s>", t, tostring(v)) end
+end
+
+local function logRemote(method, inst, ...)
+    if isStopped or IGNORE[inst.Name] then return end
+    local th = THROTTLE[inst.Name]
+    if th then
+        local now = os.clock()
+        if lastLog[inst] and (now - lastLog[inst]) < th then return end
+        lastLog[inst] = now
+    end
+    local path = inst:GetFullName()
+    if inst.Name == "" and inst.Parent then
+        local idx = table.find(inst.Parent:GetChildren(), inst)
+        path = string.format("%s[#%s]", inst.Parent:GetFullName(), tostring(idx))
+    end
+    local n, args, parts = select("#", ...), { ... }, {}
+    for i = 1, n do
+        table.insert(parts, string.format("#%d=%s", i, fmtVal(args[i], 0)))
+    end
+    local line = string.format("[+%06.2fs] %s | %s | (%d) %s",
+        os.clock() - startClock, method, path, n, table.concat(parts, " | "))
+    print(line)
+    pcall(appendfile, LOG_FILE, line .. "\n")
+end
+
+local wrap = (typeof(newcclosure) == "function") and newcclosure or function(f) return f end
+local tmpRE = Instance.new("RemoteEvent")
+local tmpRF = Instance.new("RemoteFunction")
+
+local origFire
+origFire = hookfunction(tmpRE.FireServer, wrap(function(self, ...)
+    if not isStopped and not inHook and typeof(self) == "Instance" and self:IsA("RemoteEvent") then
+        inHook = true
+        pcall(logRemote, "FireServer", self, ...)
+        inHook = false
+    end
+    return origFire(self, ...)
+end))
+
+local origInvoke
+origInvoke = hookfunction(tmpRF.InvokeServer, wrap(function(self, ...)
+    if not isStopped and not inHook and typeof(self) == "Instance" and self:IsA("RemoteFunction") then
+        inHook = true
+        pcall(logRemote, "InvokeServer", self, ...)
+        inHook = false
+    end
+    return origInvoke(self, ...)
+end))
+
+tmpRE:Destroy()
+tmpRF:Destroy()
+
+ENV.PizzaHook_Stop = function()
+    isStopped = true
+    print("[PizzaHook] Логгер остановлен.")
+end
+
+print("[PizzaHook] Логгер активен! Сделай по 1 действию в каждой профессии. Стоп: _G.PizzaHook_Stop()")
