@@ -1,0 +1,187 @@
+-- MM2 CoinCollected / CoinsStarted Diagnostic Logger
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+
+local ENV = (typeof(getgenv) == "function" and getgenv()) or _G
+if typeof(ENV.MM2_CoinLogger_Stop) == "function" then
+    pcall(ENV.MM2_CoinLogger_Stop)
+end
+
+local LOG_FILE = "MM2_CoinLogger.txt"
+local canWrite = (typeof(writefile) == "function")
+local canAppend = (typeof(appendfile) == "function")
+local startClock = os.clock()
+local conns = {}
+
+if canWrite then
+    pcall(writefile, LOG_FILE, "=== MM2 CoinLogger started ===\n")
+end
+
+local function log(msg)
+    local line = string.format("[+%07.3fs] %s", os.clock() - startClock, tostring(msg))
+    print(line)
+    if canAppend then
+        pcall(appendfile, LOG_FILE, line .. "\n")
+    end
+end
+
+local function fmtVal(v, depth)
+    depth = depth or 0
+    local t = typeof(v)
+    if t == "nil" then
+        return "nil"
+    elseif t == "string" then
+        return string.format("%q", v)
+    elseif t == "number" or t == "boolean" then
+        return tostring(v)
+    elseif t == "Instance" then
+        return string.format("<%s:%s>", v.ClassName, v:GetFullName())
+    elseif t == "table" then
+        if depth >= 2 then
+            return "{...}"
+        end
+        local parts = {}
+        local count = 0
+        for k, val in pairs(v) do
+            count = count + 1
+            if count > 15 then
+                table.insert(parts, "...(truncated)")
+                break
+            end
+            table.insert(parts, tostring(k) .. "=" .. fmtVal(val, depth + 1))
+        end
+        return "{" .. table.concat(parts, ", ") .. "}"
+    else
+        return string.format("<%s:%s>", t, tostring(v))
+    end
+end
+
+local function fmtArgs(...)
+    local n = select("#", ...)
+    if n == 0 then
+        return "(0 args)"
+    end
+    local args = { ... }
+    local parts = {}
+    for i = 1, n do
+        local v = args[i]
+        table.insert(parts, string.format("#%d(%s)=%s", i, typeof(v), fmtVal(v, 0)))
+    end
+    return string.format("(%d args) %s", n, table.concat(parts, " | "))
+end
+
+local function getUiBagSnapshot()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    local mainGui = pGui and pGui:FindFirstChild("MainGUI")
+    local gameObj = mainGui and mainGui:FindFirstChild("Game")
+    local coinBags = gameObj and gameObj:FindFirstChild("CoinBags")
+    local container = coinBags and coinBags:FindFirstChild("Container")
+    if not container then
+        return "UI=no_container"
+    end
+    local visibleBags = {}
+    for _, bag in ipairs(container:GetChildren()) do
+        if bag:IsA("GuiObject") and bag.Visible then
+            local cf = bag:FindFirstChild("CurrencyFrame")
+            local icon = cf and cf:FindFirstChild("Icon")
+            local coins = icon and icon:FindFirstChild("Coins")
+            local fullLbl = bag:FindFirstChild("Full")
+            local fullIcon = bag:FindFirstChild("FullBagIcon")
+            table.insert(visibleBags, string.format(
+                "%s(Text=%s, FullLbl=%s/%q, FullIcon=%s)",
+                bag.Name,
+                coins and tostring(coins.Text) or "nil",
+                fullLbl and tostring(fullLbl.Visible) or "nil",
+                fullLbl and tostring(fullLbl.Text) or "",
+                fullIcon and tostring(fullIcon.Visible) or "nil"
+            ))
+        end
+    end
+    if #visibleBags == 0 then
+        return "UI=hidden"
+    end
+    return "UI=" .. table.concat(visibleBags, "; ")
+end
+
+local remotes = ReplicatedStorage:WaitForChild("Remotes", 10)
+local gameplay = remotes and remotes:WaitForChild("Gameplay", 10)
+if not gameplay then
+    log("ERROR: ReplicatedStorage.Remotes.Gameplay не найдена!")
+    return
+end
+
+log(string.format(
+    "Attached. Player=%s | EliteAttr=%s | DeadAttr=%s",
+    LocalPlayer.Name,
+    tostring(LocalPlayer:GetAttribute("Elite")),
+    tostring(LocalPlayer:GetAttribute("Dead"))
+))
+
+local function hookEvent(name, handler)
+    local ev = gameplay:FindFirstChild(name)
+    if ev and ev:IsA("RemoteEvent") then
+        table.insert(conns, ev.OnClientEvent:Connect(handler))
+        log("Hooked Gameplay." .. name)
+    else
+        log("MISSING Gameplay." .. name)
+    end
+end
+
+hookEvent("CoinCollected", function(...)
+    log("EVENT CoinCollected " .. fmtArgs(...) .. " || " .. getUiBagSnapshot())
+    -- Проверяем UI ещё раз через 0.1с, чтобы увидеть задержку обновления TextLabel
+    task.delay(0.1, function()
+        log("  -> UI after +0.1s: " .. getUiBagSnapshot())
+    end)
+end)
+
+hookEvent("CoinsStarted", function(...)
+    log("EVENT CoinsStarted " .. fmtArgs(...))
+end)
+
+hookEvent("GetCoin", function(...)
+    log("EVENT GetCoin " .. fmtArgs(...))
+end)
+
+hookEvent("LoadingMap", function(...)
+    log("EVENT LoadingMap " .. fmtArgs(...))
+end)
+
+hookEvent("RoundStart", function(a1, playersData, ...)
+    local myInfo = (typeof(playersData) == "table") and playersData[LocalPlayer.Name] or nil
+    log(string.format(
+        "EVENT RoundStart #1=%s | myInfo=%s | extra=%s",
+        fmtVal(a1, 0),
+        fmtVal(myInfo, 0),
+        fmtArgs(...)
+    ))
+end)
+
+hookEvent("RoundEndFade", function(...)
+    log("EVENT RoundEndFade " .. fmtArgs(...) .. " || " .. getUiBagSnapshot())
+end)
+
+local function hookChar(char)
+    if not char then return end
+    local hum = char:WaitForChild("Humanoid", 5)
+    if hum then
+        table.insert(conns, hum.Died:Connect(function()
+            log("PLAYER Died || DeadAttr=" .. tostring(LocalPlayer:GetAttribute("Dead")) .. " || " .. getUiBagSnapshot())
+        end))
+    end
+end
+hookChar(LocalPlayer.Character)
+table.insert(conns, LocalPlayer.CharacterAdded:Connect(hookChar))
+
+ENV.MM2_CoinLogger_Stop = function()
+    for _, c in ipairs(conns) do
+        if c and c.Connected then
+            pcall(function() c:Disconnect() end)
+        end
+    end
+    table.clear(conns)
+    log("=== MM2 CoinLogger stopped ===")
+end
+
+log("Готово. Для остановки вызови: _G.MM2_CoinLogger_Stop() или getgenv().MM2_CoinLogger_Stop()")
