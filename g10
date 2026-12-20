@@ -1,9 +1,5 @@
 --!nocheck
-type MapSectorData__DARKLUA_TYPE_a = {centerX: number, centerZ: number, axisX: number, axisZ: number, projections: {number}}
-
-local __DARKLUA_BUNDLE_MODULES = {
-    cache = {}::any,
-}
+local __DARKLUA_BUNDLE_MODULES = {cache = {}}
 
 do
     do
@@ -17,9 +13,9 @@ do
             Config.LEGACY_MAP_SIZES_FILE = 'mm2_map_sizes.json'
             Config.SPAWNS_SCHEMA_KEY = '_spawns'
             Config.PROFILE_FILE = Config.CONFIG_FOLDER .. '/profile.json'
-            Config.MapSizesCache = {}::{[string]: number}
+            Config.MapSizesCache = {}
 
-            function Config.SanitizeFileName(name: string?): string
+            function Config.SanitizeFileName(name)
                 local raw = name
 
                 if not raw or raw == '' then
@@ -36,7 +32,7 @@ do
 
                 return clean
             end
-            function Config.GetProfileFile(playerName: string?): string
+            function Config.GetProfileFile(playerName)
                 local safeName = Config.SanitizeFileName(playerName)
                 local path = Config.CONFIG_FOLDER .. '/' .. safeName .. '_profile.json'
 
@@ -44,12 +40,12 @@ do
 
                 return path
             end
-            function Config.GetLegacyProfileFile(playerName: string?): string
+            function Config.GetLegacyProfileFile(playerName)
                 local safeName = Config.SanitizeFileName(playerName)
 
                 return safeName .. '_profile.json'
             end
-            function Config.EnsureConfigFolder(): boolean
+            function Config.EnsureConfigFolder()
                 local mf = makefolder or (syn and syn.makefolder)
                 local isfld = isfolder or (syn and syn.isfolder)
 
@@ -69,7 +65,7 @@ do
 
                 return false
             end
-            function Config.NormalizeMapKey(name: string): string
+            function Config.NormalizeMapKey(name)
                 local lower = string.lower(name)
 
                 lower = string.gsub(lower, "'s(%A)", '%1')
@@ -79,12 +75,12 @@ do
 
                 return (string.gsub(lower, '[^%w]', ''))
             end
-            function Config.LoadMapSizes(): {[string]: number}
+            function Config.LoadMapSizes()
                 local rf = readfile or (syn and syn.readfile)
                 local isf = isfile or (syn and syn.isfile)
 
                 if typeof(isf) == 'function' and typeof(rf) == 'function' then
-                    local targetFile: string? = nil
+                    local targetFile = nil
 
                     for _, candidate in ipairs({
                         Config.MAP_SIZES_FILE,
@@ -108,7 +104,7 @@ do
                             end)
 
                             if decodeOk and typeof(data) == 'table' and data[Config.SPAWNS_SCHEMA_KEY] == 1 then
-                                local cleanData: {[string]: number} = {}
+                                local cleanData = {}
 
                                 for k, v in pairs(data)do
                                     if typeof(k) == 'string' and k ~= Config.SPAWNS_SCHEMA_KEY and typeof(v) == 'number' and v == v and v > 0 then
@@ -128,7 +124,7 @@ do
 
                 return {}
             end
-            function Config.SaveMapSize(mapName: string, area: number)
+            function Config.SaveMapSize(mapName, area)
                 if not mapName or mapName == '' or not area or area <= 0 then
                     return
                 end
@@ -145,7 +141,7 @@ do
 
                 if typeof(wf) == 'function' then
                     pcall(function()
-                        local toSave: {[string]: number} = {
+                        local toSave = {
                             [Config.SPAWNS_SCHEMA_KEY] = 1,
                         }
 
@@ -160,19 +156,14 @@ do
                     end)
                 end
             end
-            function Config.ClampNumber(
-                val: any,
-                minVal: number,
-                maxVal: number,
-                defaultVal: number
-            ): number
+            function Config.ClampNumber(val, minVal, maxVal, defaultVal)
                 if typeof(val) ~= 'number' or val ~= val then
                     return defaultVal
                 end
 
                 return math.clamp(math.floor(val + 0.5), minVal, maxVal)
             end
-            function Config.SanitizeTwinName(val: any): string
+            function Config.SanitizeTwinName(val)
                 if typeof(val) ~= 'string' then
                     return ''
                 end
@@ -185,14 +176,14 @@ do
 
                 return trimmed
             end
-            function Config.LoadProfile(playerName: string?): {[string]: any}?
+            function Config.LoadProfile(playerName)
                 local rf = readfile or (syn and syn.readfile)
                 local isf = isfile or (syn and syn.isfile)
                 local profilePath = Config.GetProfileFile(playerName)
                 local legacyPath = Config.GetLegacyProfileFile(playerName)
 
                 if typeof(isf) == 'function' and typeof(rf) == 'function' then
-                    local targetFile: string? = nil
+                    local targetFile = nil
                     local candidates = {profilePath, legacyPath}
 
                     for _, candidate in ipairs(candidates)do
@@ -223,11 +214,11 @@ do
                 return nil
             end
             function Config.SaveProfile(
-                settings: {[string]: any},
-                statsVisible: boolean?,
-                rejoinVisible: boolean?,
-                playerName: string?
-            ): boolean
+                settings,
+                statsVisible,
+                rejoinVisible,
+                playerName
+            )
                 local wf = writefile or (syn and syn.writefile)
 
                 if typeof(wf) == 'function' then
@@ -269,7 +260,7 @@ do
             return Config
         end
 
-        function __DARKLUA_BUNDLE_MODULES.a(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.a()
             local v = __DARKLUA_BUNDLE_MODULES.cache.a
 
             if not v then
@@ -314,15 +305,15 @@ do
             State.GuiService = GuiService
             State.HttpService = HttpService
             State.LocalPlayer = LocalPlayer
-            State.SharedEnv = ((typeof(getgenv) == 'function' and getgenv()) or _G)::{[string]: any}
-            State.SessionMarker = nil::Instance?
+            State.SharedEnv = ((typeof(getgenv) == 'function' and getgenv()) or _G)
+            State.SessionMarker = nil
             State.IsTerminated = false
             State.Action = 'Action'
             State.WaitingForRound = 'WaitingForRound'
             State.WaitingForRoundEnd = 'WaitingForRoundEnd'
             State.CurrentState = State.WaitingForRound
             State.BagIsFull = false
-            State.initialProfile = nil::{[string]: any}?
+            State.initialProfile = nil
             State.initialSavedTwin = ''
             State.isInitialRejoinPanel = false
             State.isInitialStats = false
@@ -391,8 +382,8 @@ do
             State.ActiveCurrencyName = 'Coin'
             State.BagCoinCount = 0
             State.HasVoted = false
-            State.ScreenGui = nil::ScreenGui?
-            State.MainFrame = nil::Frame?
+            State.ScreenGui = nil
+            State.MainFrame = nil
             State.InitialBypassActive = false
             State.isTeleporting = false
             State.RejoinPending = false
@@ -404,40 +395,36 @@ do
 
             rt.Players = Players
             rt.player = LocalPlayer
-            rt.coinContainer = nil::Instance?
-            rt.touchedCoins = setmetatable({}, {
+            rt.coinContainer = nil
+            rt.touchedCoins = (setmetatable({}, {
                 __mode = 'k',
-            })::any
-            rt.cachedCoins = setmetatable({}, {
+            }))
+            rt.cachedCoins = (setmetatable({}, {
                 __mode = 'k',
-            })::any
-            rt.potatoConnections = {}::{RBXScriptConnection}
-            rt.Added = nil::RBXScriptConnection?
-            rt.coinRemovedConn = nil::RBXScriptConnection?
-            rt.ancestryConn = nil::RBXScriptConnection?
-            rt.charDescConn = nil::RBXScriptConnection?
-            rt.charDescRemConn = nil::RBXScriptConnection?
-            rt.cachedBodyParts = {}::{BasePart}
+            }))
+            rt.potatoConnections = {}
+            rt.Added = nil
+            rt.coinRemovedConn = nil
+            rt.ancestryConn = nil
+            rt.charDescConn = nil
+            rt.charDescRemConn = nil
+            rt.cachedBodyParts = {}
 
-            function rt:Character(): Model?
+            function rt:Character()
                 return self.player.Character
             end
-            function rt:IsElite(): boolean
+            function rt:IsElite()
                 return self.player:GetAttribute('Elite') == true
             end
 
             State.rt = rt
-            State.UpdateStatus = function(_text: string, _color: Color3?) end
+            State.UpdateStatus = function(_text, _color) end
             State.updateStatsDisplay = function() end
-            State.DoRejoin = function(
-                _reason: string?,
-                _isManual: boolean?,
-                _targetMode: string?
-            ) end
-            State.OnCoinContainerReady = function(_container: Instance) end
+            State.DoRejoin = function(_reason, _isManual, _targetMode) end
+            State.OnCoinContainerReady = function(_container) end
             State.OnMapCleanup = function() end
 
-            function State.ChangeState(newState: string)
+            function State.ChangeState(newState)
                 State.CurrentState = newState
 
                 if newState == State.WaitingForRound then
@@ -544,12 +531,12 @@ do
                 end
             end
 
-            local ActiveConnections: {RBXScriptConnection} = {}
-            local CleanupHooks: {() -> ()} = {}
+            local ActiveConnections = {}
+            local CleanupHooks = {}
 
             State.ActiveConnections = ActiveConnections
 
-            function State.RegisterConnection(conn: RBXScriptConnection): RBXScriptConnection
+            function State.RegisterConnection(conn)
                 if #ActiveConnections >= 40 then
                     State.PruneActiveConnections()
                 end
@@ -572,7 +559,7 @@ do
                     end
                 end
             end
-            function State.RegisterCleanup(fn: () -> ())
+            function State.RegisterCleanup(fn)
                 table.insert(CleanupHooks, fn)
             end
             function State.RunCleanup()
@@ -592,24 +579,17 @@ do
 
                 table.clear(CleanupHooks)
 
-                State.UpdateStatus = function(
-                    _text: string,
-                    _color: Color3?
-                ) end
+                State.UpdateStatus = function(_text, _color) end
                 State.updateStatsDisplay = function() end
-                State.DoRejoin = function(
-                    _reason: string?,
-                    _isManual: boolean?,
-                    _targetMode: string?
-                ) end
-                State.OnCoinContainerReady = function(_container: Instance) end
+                State.DoRejoin = function(_reason, _isManual, _targetMode) end
+                State.OnCoinContainerReady = function(_container) end
                 State.OnMapCleanup = function() end
             end
 
             return State
         end
 
-        function __DARKLUA_BUNDLE_MODULES.b(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.b()
             local v = __DARKLUA_BUNDLE_MODULES.cache.b
 
             if not v then
@@ -632,35 +612,35 @@ do
             local SETTINGS = State.SETTINGS
             local rt = State.rt
             local MapTracker = {}
-            local CurrentMapInstance: Instance? = nil
-            local CurrentMapSpawnPosition: Vector3? = nil
-            local CurrentMapSafeY: number? = nil
-            local CurrentMapSector: MapSectorData__DARKLUA_TYPE_a? = nil
+            local CurrentMapInstance = nil
+            local CurrentMapSpawnPosition = nil
+            local CurrentMapSafeY = nil
+            local CurrentMapSector = nil
             local DONE_PARK_OFFSET = 45
             local DONE_DETECT_OFFSET = 25
-            local CurrentMapCcConn: RBXScriptConnection? = nil
-            local CurrentMapRemConn: RBXScriptConnection? = nil
-            local candidateConnections: {[Instance]: {RBXScriptConnection}} = setmetatable({}, {
+            local CurrentMapCcConn = nil
+            local CurrentMapRemConn = nil
+            local candidateConnections = (setmetatable({}, {
                 __mode = 'k',
-            })::any
-            local LastKnownLobbyPosition: Vector3? = nil
+            }))
+            local LastKnownLobbyPosition = nil
             local safeZoneTaskRunning = false
             local safeZoneDone = false
             local safeZoneGen = 0
 
-            local function Cross2D(o: Vector2, a: Vector2, b: Vector2): number
+            local function Cross2D(o, a, b)
                 return (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X)
             end
-            local function CalculateMapArea(mapModel: Instance): number?
+            local function CalculateMapArea(mapModel)
                 local spawns = mapModel:FindFirstChild('Spawns')
 
                 if not spawns then
                     return nil
                 end
 
-                local sorted: {Vector2} = {}
+                local sorted = {}
 
-                local function addPart(part: BasePart)
+                local function addPart(part)
                     local p = part.Position
 
                     if p.X == p.X and p.Z == p.Z then
@@ -682,7 +662,7 @@ do
                     return nil
                 end
 
-                table.sort(sorted, function(a: Vector2, b: Vector2): boolean
+                table.sort(sorted, function(a, b)
                     if a.X ~= b.X then
                         return a.X < b.X
                     end
@@ -690,7 +670,7 @@ do
                     return a.Y < b.Y
                 end)
 
-                local unique: {Vector2} = {}
+                local unique = {}
 
                 for _, p in ipairs(sorted)do
                     local prev = unique[#unique]
@@ -704,7 +684,7 @@ do
                     return nil
                 end
 
-                local lower: {Vector2} = {}
+                local lower = {}
 
                 for _, p in ipairs(unique)do
                     while#lower >= 2 and Cross2D(lower[#lower - 1], lower[#lower], p) <= 0 do
@@ -714,7 +694,7 @@ do
                     table.insert(lower, p)
                 end
 
-                local upper: {Vector2} = {}
+                local upper = {}
 
                 for i = #unique, 1, -1 do
                     local p = unique[i]
@@ -753,7 +733,7 @@ do
                 return (area > 0) and area or nil
             end
 
-            function MapTracker.RecordMapSizeIfNew(mapInstance: Instance)
+            function MapTracker.RecordMapSizeIfNew(mapInstance)
                 if State.IsTerminated or not mapInstance or not mapInstance.Parent then
                     return
                 end
@@ -800,7 +780,7 @@ do
                 if CurrentMapCcConn then
                     if CurrentMapCcConn.Connected then
                         pcall(function()
-                            (CurrentMapCcConn::RBXScriptConnection):Disconnect()
+                            (CurrentMapCcConn):Disconnect()
                         end)
                     end
 
@@ -809,7 +789,7 @@ do
                 if CurrentMapRemConn then
                     if CurrentMapRemConn.Connected then
                         pcall(function()
-                            (CurrentMapRemConn::RBXScriptConnection):Disconnect()
+                            (CurrentMapRemConn):Disconnect()
                         end)
                     end
 
@@ -823,11 +803,11 @@ do
                 safeZoneDone = false
                 LastKnownLobbyPosition = nil
             end
-            function MapTracker.GetLastKnownLobbyPosition(): Vector3?
+            function MapTracker.GetLastKnownLobbyPosition()
                 return LastKnownLobbyPosition
             end
 
-            local function DisconnectCandidate(child: Instance)
+            local function DisconnectCandidate(child)
                 local conns = candidateConnections[child]
 
                 if conns then
@@ -842,7 +822,7 @@ do
                     candidateConnections[child] = nil
                 end
             end
-            local function IsMapCandidate(child: Instance): boolean
+            local function IsMapCandidate(child)
                 if not child:IsA('Model') and not child:IsA('Folder') then
                     return false
                 end
@@ -861,7 +841,7 @@ do
 
                 return true
             end
-            local function CleanupMap(child: Instance)
+            local function CleanupMap(child)
                 DisconnectCandidate(child)
 
                 if CurrentMapInstance == child then
@@ -882,7 +862,7 @@ do
                 end
             end
 
-            function MapTracker.GetMapSpawnPosition(): Vector3?
+            function MapTracker.GetMapSpawnPosition()
                 if CurrentMapSpawnPosition then
                     return CurrentMapSpawnPosition
                 end
@@ -903,7 +883,7 @@ do
                 end
                 if CurrentMapInstance:IsA('Model') then
                     local ok, cf = pcall(function()
-                        return (CurrentMapInstance::Model):GetPivot()
+                        return (CurrentMapInstance):GetPivot()
                     end)
 
                     if ok and cf then
@@ -916,16 +896,16 @@ do
                 return nil
             end
 
-            local function ComputeMapSector(mapModel: Instance): MapSectorData__DARKLUA_TYPE_a?
+            local function ComputeMapSector(mapModel)
                 local spawns = mapModel:FindFirstChild('Spawns')
 
                 if not spawns then
                     return nil
                 end
 
-                local points: {{x: number, z: number}} = {}
+                local points = {}
 
-                local function addPart(part: BasePart)
+                local function addPart(part)
                     local p = part.Position
 
                     if p.X == p.X and p.Z == p.Z then
@@ -961,7 +941,7 @@ do
                     return a.z < b.z
                 end)
 
-                local unique: {{x: number, z: number}} = {}
+                local unique = {}
 
                 for _, pt in ipairs(points)do
                     local prev = unique[#unique]
@@ -1025,7 +1005,7 @@ do
                     ax, az = -ax, -az
                 end
 
-                local projections: {number} = table.create(n)
+                local projections = table.create(n)
 
                 for i = 1, n do
                     local pt = unique[i]
@@ -1044,7 +1024,7 @@ do
                 }
             end
 
-            function MapTracker.GetMapSector(): MapSectorData__DARKLUA_TYPE_a?
+            function MapTracker.GetMapSector()
                 if CurrentMapSector then
                     return CurrentMapSector
                 end
@@ -1057,12 +1037,12 @@ do
                 return CurrentMapSector
             end
 
-            local function ComputeMapSafeY(map: Instance): number?
-                local minY: number? = nil
+            local function ComputeMapSafeY(map)
+                local minY = nil
 
                 if map:IsA('Model') then
                     local ok, cf, size = pcall(function()
-                        return (map::Model):GetBoundingBox()
+                        return (map):GetBoundingBox()
                     end)
 
                     if ok and cf and size then
@@ -1100,13 +1080,13 @@ do
                 return y
             end
 
-            function MapTracker.GetSafeZoneY(): number
+            function MapTracker.GetSafeZoneY()
                 return CurrentMapSafeY or (CurrentMapSpawnPosition and (CurrentMapSpawnPosition.Y - 20)) or SETTINGS.SafeUnderfloorY or 200
             end
-            function MapTracker.GetDoneParkY(): number
+            function MapTracker.GetDoneParkY()
                 return math.max(MapTracker.GetSafeZoneY() - DONE_PARK_OFFSET, Workspace.FallenPartsDestroyHeight + 55)
             end
-            function MapTracker.GetDoneDetectY(): number
+            function MapTracker.GetDoneDetectY()
                 return math.max(MapTracker.GetSafeZoneY() - DONE_DETECT_OFFSET, Workspace.FallenPartsDestroyHeight + 75)
             end
 
@@ -1120,13 +1100,13 @@ do
                 local gen = safeZoneGen
 
                 task.spawn(function()
-                    local lobbyPos: Vector3? = nil
+                    local lobbyPos = nil
                     local detected = false
                     local watchStart = os.clock()
 
                     while not State.IsTerminated and SETTINGS.AutoFarmEnabled and gen == safeZoneGen and (os.clock() - watchStart < 25) do
                         local c = LocalPlayer.Character
-                        local h = c and (c.PrimaryPart or c:FindFirstChild('HumanoidRootPart')::BasePart?)
+                        local h = c and (c.PrimaryPart or (c:FindFirstChild('HumanoidRootPart')))
                         local hum = c and c:FindFirstChildOfClass('Humanoid')
 
                         if h and hum and hum.Health > 0 then
@@ -1148,7 +1128,7 @@ do
                         task.wait(0.3)
 
                         local c = LocalPlayer.Character
-                        local h = c and (c.PrimaryPart or c:FindFirstChild('HumanoidRootPart')::BasePart?)
+                        local h = c and (c.PrimaryPart or (c:FindFirstChild('HumanoidRootPart')))
                         local hum = c and c:FindFirstChildOfClass('Humanoid')
 
                         if c and h and hum and hum.Health > 0 and not State.IsTerminated and SETTINGS.AutoFarmEnabled and gen == safeZoneGen then
@@ -1194,11 +1174,7 @@ do
                     end
                 end)
             end
-            local function RegisterMap(
-                child: Instance,
-                spawns: Instance?,
-                container: Instance?
-            )
+            local function RegisterMap(child, spawns, container)
                 if CurrentMapInstance == child then
                     return
                 end
@@ -1232,7 +1208,7 @@ do
                     end
                 end
 
-                local ccConn: RBXScriptConnection? = nil
+                local ccConn = nil
 
                 if container then
                     rt.coinContainer = container
@@ -1287,7 +1263,7 @@ do
                     end)
                 end
 
-                local remConn: RBXScriptConnection? = nil
+                local remConn = nil
 
                 remConn = child.AncestryChanged:Connect(function(_, parent)
                     if not parent or parent ~= Workspace then
@@ -1328,7 +1304,7 @@ do
                 StartSafeZoneWatch()
             end
 
-            function MapTracker.InspectMapCandidate(child: Instance)
+            function MapTracker.InspectMapCandidate(child)
                 if not IsMapCandidate(child) then
                     return
                 end
@@ -1393,20 +1369,20 @@ do
                     end
                 end
             end
-            function MapTracker.Map(): Instance?
+            function MapTracker.Map()
                 if CurrentMapInstance and CurrentMapInstance.Parent == Workspace then
                     return CurrentMapInstance
                 end
 
                 return nil
             end
-            function MapTracker.CheckIfGameInProgress(): boolean
+            function MapTracker.CheckIfGameInProgress()
                 return MapTracker.Map() ~= nil
             end
-            function rt:Map(): Instance?
+            function rt:Map()
                 return MapTracker.Map()
             end
-            function rt:CheckIfGameInProgress(): boolean
+            function rt:CheckIfGameInProgress()
                 return MapTracker.CheckIfGameInProgress()
             end
             function MapTracker.Init()
@@ -1420,9 +1396,14 @@ do
                     if State.IsTerminated then
                         return
                     end
+                    if not child:IsA('Model') and not child:IsA('Folder') then
+                        return
+                    end
 
                     task.defer(function()
-                        MapTracker.InspectMapCandidate(child)
+                        if not State.IsTerminated and child.Parent == Workspace then
+                            MapTracker.InspectMapCandidate(child)
+                        end
                     end)
                 end))
                 State.RegisterConnection(Workspace.ChildRemoved:Connect(function(
@@ -1451,7 +1432,7 @@ do
             return MapTracker
         end
 
-        function __DARKLUA_BUNDLE_MODULES.c(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.c()
             local v = __DARKLUA_BUNDLE_MODULES.cache.c
 
             if not v then
@@ -1473,9 +1454,9 @@ do
             local StatsData = State.StatsData
             local rt = State.rt
             local GameUiTracker = {}
-            local cachedBagContainer: Instance? = nil
+            local cachedBagContainer = nil
 
-            function GameUiTracker.CheckBagGuiVisible(): boolean
+            function GameUiTracker.CheckBagGuiVisible()
                 local playerGui = LocalPlayer:FindFirstChild('PlayerGui')
 
                 if not playerGui then
@@ -1510,7 +1491,7 @@ do
                     return false
                 end
 
-                local curr: Instance? = bagContainer.Parent
+                local curr = bagContainer.Parent
 
                 while curr and curr:IsA('GuiObject') do
                     if not curr.Visible then
@@ -1542,14 +1523,14 @@ do
                 return false
             end
 
-            local BagConnections: {[Instance]: {RBXScriptConnection}} = setmetatable({}, {
+            local BagConnections = (setmetatable({}, {
                 __mode = 'k',
-            })::any
-            local activeContainerCleanups: {() -> ()} = {}
-            local mainGuiDescConn: RBXScriptConnection? = nil
-            local mainGuiAncConn: RBXScriptConnection? = nil
+            }))
+            local activeContainerCleanups = {}
+            local mainGuiDescConn = nil
+            local mainGuiAncConn = nil
 
-            local function DisconnectBag(bagFrame: Instance)
+            local function DisconnectBag(bagFrame)
                 local conns = BagConnections[bagFrame]
 
                 if conns then
@@ -1578,11 +1559,14 @@ do
                 table.clear(BagConnections)
             end
             local function CleanupMainGuiHooks()
-                for _, cleanupFn in ipairs(activeContainerCleanups)do
-                    pcall(cleanupFn)
+                while#activeContainerCleanups > 0 do
+                    local cleanupFn = table.remove(activeContainerCleanups)
+
+                    if cleanupFn then
+                        pcall(cleanupFn)
+                    end
                 end
 
-                table.clear(activeContainerCleanups)
                 DisconnectAllBags()
 
                 if mainGuiDescConn then
@@ -1615,14 +1599,11 @@ do
                         return
                     end
 
-                    local hookedContainers: {[Instance]: boolean} = setmetatable({}, {
+                    local hookedContainers = (setmetatable({}, {
                         __mode = 'k',
-                    })::any
+                    }))
 
-                    local function isBagActuallyVisible(
-                        bagFrame: GuiObject,
-                        coinsLabel: TextLabel?
-                    ): boolean
+                    local function isBagActuallyVisible(bagFrame, coinsLabel)
                         if not bagFrame.Visible then
                             return false
                         end
@@ -1633,13 +1614,13 @@ do
                             return false
                         end
 
-                        local curr: Instance? = bagFrame.Parent
+                        local curr = bagFrame.Parent
 
                         while curr and curr:IsA('GuiObject') do
-                            if not (curr::GuiObject).Visible then
+                            if not (curr).Visible then
                                 return false
                             end
-                            if curr:IsA('CanvasGroup') and (curr::CanvasGroup).GroupTransparency >= 1 then
+                            if curr:IsA('CanvasGroup') and (curr).GroupTransparency >= 1 then
                                 return false
                             end
 
@@ -1648,34 +1629,37 @@ do
 
                         return true
                     end
-                    local function hookContainer(container: Instance)
+                    local function hookContainer(container)
                         if not container or hookedContainers[container] then
                             return
                         end
 
                         hookedContainers[container] = true
 
-                        local function bindToCurrencyBag(bagFrame: Instance)
+                        local function bindToCurrencyBag(bagFrame)
                             if not bagFrame:IsA('GuiObject') then
                                 return
                             end
 
                             local currencyFrame = bagFrame:FindFirstChild('CurrencyFrame') or bagFrame:WaitForChild('CurrencyFrame', 2)
                             local icon = currencyFrame and (currencyFrame:FindFirstChild('Icon') or currencyFrame:WaitForChild('Icon', 2))
-                            local coinsLabel = icon and (icon:FindFirstChild('Coins') or icon:WaitForChild('Coins', 2))::TextLabel?
+                            local coinsLabel = icon and (icon:FindFirstChild('Coins') or icon:WaitForChild('Coins', 2))
 
                             if not coinsLabel or not coinsLabel:IsA('TextLabel') then
+                                return
+                            end
+                            if State.IsTerminated or not bagFrame.Parent or not bagFrame:IsDescendantOf(game) or not hookedContainers[container] then
                                 return
                             end
 
                             DisconnectBag(bagFrame)
 
-                            local bagConns: {RBXScriptConnection} = {}
+                            local bagConns = {}
 
                             BagConnections[bagFrame] = bagConns
 
-                            local fullLabel = bagFrame:FindFirstChild('Full')::TextLabel?
-                            local fullBagIcon = bagFrame:FindFirstChild('FullBagIcon')::ImageLabel?
+                            local fullLabel = (bagFrame:FindFirstChild('Full'))
+                            local fullBagIcon = (bagFrame:FindFirstChild('FullBagIcon'))
                             local lastCount = tonumber(coinsLabel.Text) or 0
 
                             local function checkFull()
@@ -1748,10 +1732,10 @@ do
                                 end
                             end))
 
-                            local currParent: Instance? = bagFrame.Parent
+                            local currParent = bagFrame.Parent
 
                             while currParent and currParent:IsA('GuiObject') do
-                                local pObj = currParent::GuiObject
+                                local pObj = currParent
 
                                 table.insert(bagConns, pObj:GetPropertyChangedSignal('Visible'):Connect(function(
                                 )
@@ -1835,17 +1819,26 @@ do
                             bindToCurrencyBag(bag)
                         end
 
-                        local containerAddConn: RBXScriptConnection? = nil
-                        local containerRemConn: RBXScriptConnection? = nil
-                        local containerAncConn: RBXScriptConnection? = nil
+                        local containerAddConn = nil
+                        local containerRemConn = nil
+                        local containerAncConn = nil
+                        local disconnectContainer
 
-                        local function disconnectContainer()
+                        disconnectContainer = function()
                             hookedContainers[container] = nil
 
+                            local idx = table.find(activeContainerCleanups, disconnectContainer)
+
+                            if idx then
+                                local last = #activeContainerCleanups
+
+                                activeContainerCleanups[idx] = activeContainerCleanups[last]
+                                activeContainerCleanups[last] = nil
+                            end
                             if containerAddConn then
                                 if containerAddConn.Connected then
                                     pcall(function()
-                                        (containerAddConn::RBXScriptConnection):Disconnect()
+                                        (containerAddConn):Disconnect()
                                     end)
                                 end
 
@@ -1854,7 +1847,7 @@ do
                             if containerRemConn then
                                 if containerRemConn.Connected then
                                     pcall(function()
-                                        (containerRemConn::RBXScriptConnection):Disconnect()
+                                        (containerRemConn):Disconnect()
                                     end)
                                 end
 
@@ -1863,7 +1856,7 @@ do
                             if containerAncConn then
                                 if containerAncConn.Connected then
                                     pcall(function()
-                                        (containerAncConn::RBXScriptConnection):Disconnect()
+                                        (containerAncConn):Disconnect()
                                     end)
                                 end
 
@@ -1916,7 +1909,7 @@ do
                             State.RegisterConnection(containerAncConn)
                         end
                     end
-                    local function scanAndHookContainers(mainGui: Instance)
+                    local function scanAndHookContainers(mainGui)
                         if mainGui.Name ~= 'MainGUI' then
                             return
                         end
@@ -2005,11 +1998,11 @@ do
                     'Container',
                 },
             }
-            local cachedTokensLabel: TextLabel? = nil
-            local tokensChangedConn: RBXScriptConnection? = nil
-            local tokensAncestryConn: RBXScriptConnection? = nil
+            local cachedTokensLabel = nil
+            local tokensChangedConn = nil
+            local tokensAncestryConn = nil
 
-            local function FindInventoryTokensLabel(): TextLabel?
+            local function FindInventoryTokensLabel()
                 local pGui = LocalPlayer:FindFirstChildOfClass('PlayerGui') or LocalPlayer:FindFirstChild('PlayerGui')
 
                 if not pGui then
@@ -2025,7 +2018,7 @@ do
                 local eventFolder = cp:FindFirstChild(EVENT_TOKENS_CONFIG.EventFolder)
 
                 if eventFolder then
-                    local curr: Instance? = eventFolder
+                    local curr = eventFolder
 
                     for _, name in ipairs(EVENT_TOKENS_CONFIG.SubPath)do
                         if not curr then
@@ -2046,7 +2039,7 @@ do
 
                 for _, child in ipairs(cp:GetChildren())do
                     if child:IsA('GuiObject') or child:IsA('Folder') then
-                        local curr: Instance? = child
+                        local curr = child
 
                         for _, name in ipairs(EVENT_TOKENS_CONFIG.SubPath)do
                             if not curr then
@@ -2079,7 +2072,7 @@ do
 
                 return nil
             end
-            local function HookInventoryTokensLabel(lbl: TextLabel)
+            local function HookInventoryTokensLabel(lbl)
                 if cachedTokensLabel == lbl then
                     return
                 end
@@ -2134,7 +2127,7 @@ do
 
             function GameUiTracker.SetupInventoryTokensWatcher()
                 task.spawn(function()
-                    local function tryHook(): boolean
+                    local function tryHook()
                         if cachedTokensLabel and cachedTokensLabel.Parent and cachedTokensLabel:IsDescendantOf(game) then
                             return true
                         end
@@ -2196,7 +2189,7 @@ do
             return GameUiTracker
         end
 
-        function __DARKLUA_BUNDLE_MODULES.d(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.d()
             local v = __DARKLUA_BUNDLE_MODULES.cache.d
 
             if not v then
@@ -2220,10 +2213,10 @@ do
             local SETTINGS = State.SETTINGS
             local rt = State.rt
             local Network = {}
-            local RemoteCache: {[string]: RemoteEvent} = {}
-            local RemoteMissUntil: {[string]: number} = {}
+            local RemoteCache = {}
+            local RemoteMissUntil = {}
 
-            function Network.FindRemoteEvent(name: string): RemoteEvent?
+            function Network.FindRemoteEvent(name)
                 local cached = RemoteCache[name]
 
                 if cached and cached.Parent then
@@ -2238,7 +2231,7 @@ do
                     return nil
                 end
 
-                local found: RemoteEvent? = nil
+                local found = nil
                 local direct = ReplicatedStorage:FindFirstChild(name)
 
                 if direct and direct:IsA('RemoteEvent') then
@@ -2246,14 +2239,16 @@ do
                 else
                     local deep = ReplicatedStorage:FindFirstChild(name, true)
 
-                    if deep and deep:IsA('RemoteEvent') then
-                        found = deep
-                    else
-                        for _, item in ipairs(ReplicatedStorage:GetDescendants())do
-                            if item:IsA('RemoteEvent') and item.Name == name then
-                                found = item
+                    if deep then
+                        if deep:IsA('RemoteEvent') then
+                            found = deep
+                        else
+                            for _, item in ipairs(ReplicatedStorage:GetDescendants())do
+                                if item:IsA('RemoteEvent') and item.Name == name then
+                                    found = item
 
-                                break
+                                    break
+                                end
                             end
                         end
                     end
@@ -2268,13 +2263,13 @@ do
                 return found
             end
 
-            local PlayerRolesCache: {[string]: string} = {}
-            local PlayerAliveCache: {[string]: boolean} = {}
+            local PlayerRolesCache = {}
+            local PlayerAliveCache = {}
 
             Network.PlayerRolesCache = PlayerRolesCache
             Network.PlayerAliveCache = PlayerAliveCache
 
-            function Network.GetPlayerDeadStatus(plr: Player?): boolean?
+            function Network.GetPlayerDeadStatus(plr)
                 local target = plr or LocalPlayer
                 local attrDead = target:GetAttribute('Dead')
 
@@ -2290,13 +2285,13 @@ do
 
                 return nil
             end
-            function Network.HasAssignedRole(plr: Player?): boolean
+            function Network.HasAssignedRole(plr)
                 local target = plr or LocalPlayer
                 local role = PlayerRolesCache[target.Name]
 
                 return (role ~= nil and role ~= '' and role ~= 'nil')
             end
-            function Network.IsPlayerActuallyAlive(plr: Player): boolean
+            function Network.IsPlayerActuallyAlive(plr)
                 local char = plr.Character
                 local hum = char and char:FindFirstChildOfClass('Humanoid')
 
@@ -2308,7 +2303,7 @@ do
 
                 return (deadStatus == false)
             end
-            function Network.CheckIfPlayerWasInARound(): boolean
+            function Network.CheckIfPlayerWasInARound()
                 if not MapTracker.Map() then
                     return false
                 end
@@ -2339,7 +2334,7 @@ do
                 local lastLobbyPos = MapTracker.GetLastKnownLobbyPosition()
 
                 if lastLobbyPos then
-                    local hrp = char.PrimaryPart or char:FindFirstChild('HumanoidRootPart')::BasePart?
+                    local hrp = char.PrimaryPart or (char:FindFirstChild('HumanoidRootPart'))
 
                     if hrp and (hrp.Position - lastLobbyPos).Magnitude > 100 then
                         PlayerAliveCache[LocalPlayer.Name] = false
@@ -2351,7 +2346,7 @@ do
                 local spawnPos = MapTracker.GetMapSpawnPosition()
 
                 if spawnPos then
-                    local hrp = char.PrimaryPart or char:FindFirstChild('HumanoidRootPart')::BasePart?
+                    local hrp = char.PrimaryPart or (char:FindFirstChild('HumanoidRootPart'))
 
                     if hrp and (hrp.Position - spawnPos).Magnitude < 300 then
                         PlayerAliveCache[LocalPlayer.Name] = false
@@ -2367,14 +2362,14 @@ do
 
                 return false
             end
-            function rt:CheckIfPlayerWasInARound(): boolean
+            function rt:CheckIfPlayerWasInARound()
                 return Network.CheckIfPlayerWasInARound()
             end
-            function Network.RoundInProgress(): boolean
+            function Network.RoundInProgress()
                 return MapTracker.CheckIfGameInProgress()
             end
 
-            Network.OnGiveWeapon = nil::(() -> ())?
+            Network.OnGiveWeapon = nil
 
             function Network.SetupRemoteHooks()
                 local giveWeapon = Network.FindRemoteEvent('GiveWeapon')
@@ -2502,7 +2497,7 @@ do
                     PlayerRolesCache[plr.Name] = nil
                 end))
             end
-            function Network.CleanNickname(raw: string?): string
+            function Network.CleanNickname(raw)
                 if not raw then
                     return ''
                 end
@@ -2520,9 +2515,9 @@ do
                 return cleaned
             end
 
-            local cachedTwinSet: {[string]: boolean} = {}
+            local cachedTwinSet = {}
 
-            function Network.UpdateTwinCache(raw: string?)
+            function Network.UpdateTwinCache(raw)
                 table.clear(cachedTwinSet)
 
                 if not raw or raw == '' then
@@ -2541,13 +2536,10 @@ do
                     end
                 end
             end
-            function Network.HasTwinsConfigured(): boolean
+            function Network.HasTwinsConfigured()
                 return next(cachedTwinSet) ~= nil
             end
-            function Network.IsTwinPlayer(
-                targetPlayer: Player?,
-                rawName: string?
-            ): boolean
+            function Network.IsTwinPlayer(targetPlayer, rawName)
                 if next(cachedTwinSet) == nil then
                     return false
                 end
@@ -2563,6 +2555,10 @@ do
                     end
                 end
                 if rawName and rawName ~= '' then
+                    if targetPlayer and (rawName == targetPlayer.Name or rawName == targetPlayer.DisplayName) then
+                        return false
+                    end
+
                     local clean = Network.CleanNickname(rawName)
 
                     if clean ~= '' and clean ~= LocalPlayer.Name and clean ~= LocalPlayer.DisplayName then
@@ -2591,7 +2587,7 @@ do
             return Network
         end
 
-        function __DARKLUA_BUNDLE_MODULES.e(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.e()
             local v = __DARKLUA_BUNDLE_MODULES.cache.e
 
             if not v then
@@ -2610,8 +2606,14 @@ do
             local Network = __DARKLUA_BUNDLE_MODULES.e()
             local LocalPlayer = State.LocalPlayer
             local StartupBypass = {}
+            local activeDismissals = (setmetatable({}, {
+                __mode = 'k',
+            }))
+            local okVim, VirtualInputManager = pcall(function()
+                return game:GetService('VirtualInputManager')
+            end)
 
-            function StartupBypass.CheckAnyStartupScreens(): boolean
+            function StartupBypass.CheckAnyStartupScreens()
                 local pGui = LocalPlayer:FindFirstChildOfClass('PlayerGui') or LocalPlayer:FindFirstChild('PlayerGui')
 
                 if not pGui then
@@ -2620,7 +2622,7 @@ do
 
                 return (pGui:FindFirstChild('Join') ~= nil) or (pGui:FindFirstChild('JoinPhone') ~= nil) or (pGui:FindFirstChild('DeviceSelect') ~= nil)
             end
-            function StartupBypass.ClickGuiTarget(target: Instance): boolean
+            function StartupBypass.ClickGuiTarget(target)
                 if not target or not target:IsA('GuiObject') then
                     return false
                 end
@@ -2628,23 +2630,23 @@ do
                 local clicked = false
                 local fs = firesignal or (syn and syn.firesignal)
                 local gc = getconnections or (syn and syn.getconnections)
-                local vim = game:GetService('VirtualInputManager')
+                local vim = okVim and VirtualInputManager or nil
                 local vu = State.VirtualUser
                 local gs = State.GuiService
                 local inset, _ = gs:GetGuiInset()
 
                 if typeof(fs) == 'function' then
                     pcall(function()
-                        fs((target::any).MouseButton1Click)
+                        fs((target).MouseButton1Click)
                     end)
                     pcall(function()
-                        fs((target::any).Activated)
+                        fs((target).Activated)
                     end)
                     pcall(function()
-                        fs((target::any).MouseButton1Down)
+                        fs((target).MouseButton1Down)
                     end)
                     pcall(function()
-                        fs((target::any).MouseButton1Up)
+                        fs((target).MouseButton1Up)
                     end)
 
                     clicked = true
@@ -2656,7 +2658,7 @@ do
                         'MouseButton1Up',
                     })do
                         local sOk, sig = pcall(function()
-                            return (target::any)[evName]
+                            return (target)[evName]
                         end)
 
                         if sOk and sig then
@@ -2665,7 +2667,7 @@ do
                             if cOk and typeof(conns) == 'table' and #conns > 0 then
                                 for _, c in ipairs(conns)do
                                     if typeof(c) == 'table' or typeof(c) == 'userdata' then
-                                        local fn = (c::any).Function
+                                        local fn = (c).Function
 
                                         if typeof(fn) == 'function' then
                                             pcall(task.spawn, fn)
@@ -2673,11 +2675,11 @@ do
                                             clicked = true
                                         end
 
-                                        local fire = (c::any).Fire
+                                        local fire = (c).Fire
 
                                         if typeof(fire) == 'function' then
                                             pcall(function()
-                                                (c::any):Fire()
+                                                (c):Fire()
                                             end)
 
                                             clicked = true
@@ -2736,10 +2738,12 @@ do
                 return clicked
             end
 
-            local function DismissDeviceSelect(devSelectGui: Instance)
-                if State.IsTerminated then
+            local function DismissDeviceSelect(devSelectGui)
+                if State.IsTerminated or not devSelectGui or not devSelectGui.Parent or activeDismissals[devSelectGui] then
                     return
                 end
+
+                activeDismissals[devSelectGui] = true
 
                 print('[MM2 AIO] \u{41e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{435}\u{43d} \u{44d}\u{43a}\u{440}\u{430}\u{43d} \u{432}\u{44b}\u{431}\u{43e}\u{440}\u{430} \u{443}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{441}\u{442}\u{432}\u{430} (DeviceSelect). \u{417}\u{430}\u{43f}\u{443}\u{441}\u{43a} \u{446}\u{438}\u{43a}\u{43b}\u{430} \u{430}\u{432}\u{442}\u{43e}\u{432}\u{44b}\u{431}\u{43e}\u{440}\u{430} Phone...')
                 State.UpdateStatus('\u{412}\u{44b}\u{431}\u{43e}\u{440} \u{443}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{441}\u{442}\u{432}\u{430}: Phone...', Color3.fromRGB(120, 200, 255))
@@ -2759,26 +2763,33 @@ do
                 end
 
                 task.spawn(function()
-                    local startTime = os.clock()
+                    local ok, err = pcall(function()
+                        local startTime = os.clock()
 
-                    while not State.IsTerminated and devSelectGui and devSelectGui.Parent and (os.clock() - startTime < 15) do
-                        local container = devSelectGui:FindFirstChild('Container')
-                        local phone = container and (container:FindFirstChild('Phone') or container:FindFirstChild('Tablet'))
-                        local btn = phone and phone:FindFirstChild('Button')
+                        while not State.IsTerminated and devSelectGui and devSelectGui.Parent and (os.clock() - startTime < 15) do
+                            local container = devSelectGui:FindFirstChild('Container')
+                            local phone = container and (container:FindFirstChild('Phone') or container:FindFirstChild('Tablet'))
+                            local btn = phone and phone:FindFirstChild('Button')
 
-                        if btn then
-                            local btnTarget = btn
+                            if btn then
+                                local btnTarget = btn
 
-                            if not btnTarget:IsA('GuiButton') then
-                                btnTarget = btnTarget:FindFirstChildWhichIsA('GuiButton', true) or btnTarget
+                                if not btnTarget:IsA('GuiButton') then
+                                    btnTarget = btnTarget:FindFirstChildWhichIsA('GuiButton', true) or btnTarget
+                                end
+
+                                StartupBypass.ClickGuiTarget(btnTarget)
                             end
 
-                            StartupBypass.ClickGuiTarget(btnTarget)
+                            task.wait(0.2)
                         end
+                    end)
 
-                        task.wait(0.2)
+                    activeDismissals[devSelectGui] = nil
+
+                    if not ok then
+                        warn('[MM2 AIO] DismissDeviceSelect error: ' .. tostring(err))
                     end
-
                     if not StartupBypass.CheckAnyStartupScreens() then
                         State.InitialBypassActive = false
 
@@ -2788,10 +2799,12 @@ do
                     end
                 end)
             end
-            local function DismissJoinPrompt(joinGui: Instance)
-                if State.IsTerminated then
+            local function DismissJoinPrompt(joinGui)
+                if State.IsTerminated or not joinGui or not joinGui.Parent or activeDismissals[joinGui] then
                     return
                 end
+
+                activeDismissals[joinGui] = true
 
                 print('[MM2 AIO] \u{41e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{435}\u{43d}\u{43e} \u{43e}\u{43a}\u{43d}\u{43e} \u{434}\u{440}\u{443}\u{437}\u{435}\u{439} (Join/Friends). \u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{433}\u{43e}\u{442}\u{43e}\u{432}\u{43d}\u{43e}\u{441}\u{442}\u{438} \u{43a}\u{43d}\u{43e}\u{43f}\u{43a}\u{438} Play...')
                 State.UpdateStatus('\u{41e}\u{43a}\u{43d}\u{43e} \u{434}\u{440}\u{443}\u{437}\u{435}\u{439}: \u{43d}\u{430}\u{436}\u{430}\u{442}\u{438}\u{435} Play...', Color3.fromRGB(120, 200, 255))
@@ -2803,25 +2816,32 @@ do
                 end
 
                 task.spawn(function()
-                    local startTime = os.clock()
+                    local ok, err = pcall(function()
+                        local startTime = os.clock()
 
-                    while not State.IsTerminated and joinGui and joinGui.Parent and (os.clock() - startTime < 30) do
-                        local friends = joinGui:FindFirstChild('Friends')
-                        local playBtn = friends and friends:FindFirstChild('Play')
+                        while not State.IsTerminated and joinGui and joinGui.Parent and (os.clock() - startTime < 30) do
+                            local friends = joinGui:FindFirstChild('Friends')
+                            local playBtn = friends and friends:FindFirstChild('Play')
 
-                        if playBtn then
-                            local btnTarget = playBtn
+                            if playBtn then
+                                local btnTarget = playBtn
 
-                            if not btnTarget:IsA('GuiButton') then
-                                btnTarget = btnTarget:FindFirstChildWhichIsA('GuiButton', true) or btnTarget
+                                if not btnTarget:IsA('GuiButton') then
+                                    btnTarget = btnTarget:FindFirstChildWhichIsA('GuiButton', true) or btnTarget
+                                end
+
+                                StartupBypass.ClickGuiTarget(btnTarget)
                             end
 
-                            StartupBypass.ClickGuiTarget(btnTarget)
+                            task.wait(0.2)
                         end
+                    end)
 
-                        task.wait(0.2)
+                    activeDismissals[joinGui] = nil
+
+                    if not ok then
+                        warn('[MM2 AIO] DismissJoinPrompt error: ' .. tostring(err))
                     end
-
                     if not joinGui or not joinGui.Parent then
                         print('[MM2 AIO] \u{41e}\u{43a}\u{43d}\u{43e} \u{434}\u{440}\u{443}\u{437}\u{435}\u{439} (Join/Friends) \u{443}\u{441}\u{43f}\u{435}\u{448}\u{43d}\u{43e} \u{437}\u{430}\u{43a}\u{440}\u{44b}\u{442}\u{43e} \u{447}\u{435}\u{440}\u{435}\u{437} Play! \u{420}\u{43e}\u{434}\u{43d}\u{43e}\u{439} \u{446}\u{438}\u{43a}\u{43b} MM2 \u{437}\u{430}\u{43f}\u{443}\u{449}\u{435}\u{43d}.')
                         State.UpdateStatus('\u{41e}\u{43a}\u{43d}\u{43e} \u{434}\u{440}\u{443}\u{437}\u{435}\u{439} \u{437}\u{430}\u{43a}\u{440}\u{44b}\u{442}\u{43e} (Play)', Color3.fromRGB(100, 255, 100))
@@ -2867,7 +2887,7 @@ do
 
                     checkScreens()
 
-                    local childAddedConn: RBXScriptConnection? = nil
+                    local childAddedConn = nil
 
                     childAddedConn = playerGui.ChildAdded:Connect(function(
                         child
@@ -2922,12 +2942,15 @@ do
                 State.InitialBypassActive = StartupBypass.CheckAnyStartupScreens()
 
                 StartupBypass.SetupInitialScreensBypass()
+                State.RegisterCleanup(function()
+                    table.clear(activeDismissals)
+                end)
             end
 
             return StartupBypass
         end
 
-        function __DARKLUA_BUNDLE_MODULES.f(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.f()
             local v = __DARKLUA_BUNDLE_MODULES.cache.f
 
             if not v then
@@ -2950,7 +2973,7 @@ do
             local rt = State.rt
             local Combat = {}
 
-            function Combat.InspectAndEquipKnife(): Tool?
+            function Combat.InspectAndEquipKnife()
                 local char = LocalPlayer.Character or rt:Character()
 
                 if not char then
@@ -2969,7 +2992,7 @@ do
                     return nil
                 end
 
-                local knife: Tool? = nil
+                local knife = nil
 
                 for _, item in ipairs(backpack:GetChildren())do
                     if item:IsA('Tool') and (item.Name == 'Knife' or string.find(string.lower(item.Name), 'knife')) then
@@ -3041,7 +3064,7 @@ do
                 end)
             end
 
-            local function FindTargetLabel(): (TextLabel?,string)
+            local function FindTargetLabel()
                 local pGui = LocalPlayer:FindFirstChildOfClass('PlayerGui') or LocalPlayer:FindFirstChild('PlayerGui')
 
                 if not pGui then
@@ -3084,7 +3107,7 @@ do
 
                 return nil, 'TargetName \u{43d}\u{435} \u{43d}\u{430}\u{439}\u{434}\u{435}\u{43d}'
             end
-            local function IsTargetVisible(label: TextLabel?): boolean
+            local function IsTargetVisible(label)
                 if not label or not label.Visible then
                     return false
                 end
@@ -3093,7 +3116,7 @@ do
 
                 return parent ~= nil and parent:IsA('GuiObject') and parent.Visible
             end
-            local function FindPlayerByName(cleanName: string): (Player?,string)
+            local function FindPlayerByName(cleanName)
                 if cleanName == '' or cleanName == 'Label' or cleanName == 'None' then
                     return nil, '\u{418}\u{43c}\u{44f} \u{43f}\u{443}\u{441}\u{442}\u{43e}'
                 end
@@ -3105,7 +3128,7 @@ do
                 end
 
                 local lowerClean = string.lower(cleanName)
-                local partialMatch: Player? = nil
+                local partialMatch = nil
 
                 for _, pl in ipairs(Players:GetPlayers())do
                     if pl ~= LocalPlayer then
@@ -3122,7 +3145,7 @@ do
 
                 return partialMatch, partialMatch and 'Partial' or '\u{41d}\u{435} \u{43d}\u{430}\u{439}\u{434}\u{435}\u{43d}'
             end
-            local function RunTargetScan(): Player?
+            local function RunTargetScan()
                 local label = FindTargetLabel()
 
                 if not label or not IsTargetVisible(label) then
@@ -3140,29 +3163,23 @@ do
 
                 return player
             end
-            local function CountAliveRoundPlayers(): number
-                local count = 0
+            local function CountAliveStats()
+                local aliveCount = 0
+                local aliveEnemies = 0
 
                 for _, plr in ipairs(Players:GetPlayers())do
                     if Network.IsPlayerActuallyAlive(plr) then
-                        count = count + 1
+                        aliveCount = aliveCount + 1
+
+                        if plr ~= LocalPlayer and not Network.IsTwinPlayer(plr) then
+                            aliveEnemies = aliveEnemies + 1
+                        end
                     end
                 end
 
-                return count
+                return aliveCount, aliveEnemies
             end
-            local function CountAliveEnemies(): number
-                local count = 0
-
-                for _, plr in ipairs(Players:GetPlayers())do
-                    if plr ~= LocalPlayer and not Network.IsTwinPlayer(plr, plr.Name) and Network.IsPlayerActuallyAlive(plr) then
-                        count = count + 1
-                    end
-                end
-
-                return count
-            end
-            local function FindRemainingAlivePlayer(): Player?
+            local function FindRemainingAlivePlayer()
                 for _, plr in ipairs(Players:GetPlayers())do
                     if plr ~= LocalPlayer and Network.IsPlayerActuallyAlive(plr) then
                         return plr
@@ -3172,14 +3189,14 @@ do
                 return nil
             end
 
-            function Combat.TurboKill(targetPlayer: Player, knife: Tool): boolean
+            function Combat.TurboKill(targetPlayer, knife)
                 local targetChar = targetPlayer.Character
 
                 if not targetChar then
                     return false
                 end
 
-                local targetHRP = (targetChar:FindFirstChild('HumanoidRootPart') or targetChar:FindFirstChild('UpperTorso') or targetChar:FindFirstChild('Torso') or targetChar.PrimaryPart)::BasePart?
+                local targetHRP = (targetChar:FindFirstChild('HumanoidRootPart') or targetChar:FindFirstChild('UpperTorso') or targetChar:FindFirstChild('Torso') or targetChar.PrimaryPart)
                 local targetHum = targetChar:FindFirstChildOfClass('Humanoid')
 
                 if not targetHRP or not targetHum or targetHum.Health <= 0 then
@@ -3195,8 +3212,8 @@ do
                 end
 
                 local events = knife:FindFirstChild('Events')
-                local stabEvent = events and events:FindFirstChild('KnifeStabbed')::RemoteEvent?
-                local touchEvent = events and events:FindFirstChild('HandleTouched')::RemoteEvent?
+                local stabEvent = events and (events:FindFirstChild('KnifeStabbed'))
+                local touchEvent = events and (events:FindFirstChild('HandleTouched'))
 
                 if stabEvent and touchEvent then
                     pcall(function()
@@ -3265,13 +3282,13 @@ do
                 State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} [' .. SETTINGS.RoundMode .. ']: \u{421}\u{442}\u{430}\u{440}\u{442} \u{446}\u{435}\u{43f}\u{43e}\u{447}\u{43a}\u{438} (' .. (SETTINGS.GameMode == 'Twin' and '\u{421} \u{422}\u{432}\u{438}\u{43d}\u{43a}\u{43e}\u{43c}' or '\u{421}\u{43e}\u{43b}\u{43e}') .. ')', Color3.fromRGB(255, 180, 50))
 
                 local isChainRunning = true
-                local activeTargetPlayer: Player? = nil
+                local activeTargetPlayer = nil
                 local activeTargetName = ''
                 local changeTargetEvent = Network.FindRemoteEvent('ChangeTarget')
                 local roundEndEvent = Network.FindRemoteEvent('RoundEndFade')
-                local netTargetConn: RBXScriptConnection? = nil
-                local netEndConn: RBXScriptConnection? = nil
-                local uiTextConn: RBXScriptConnection? = nil
+                local netTargetConn = nil
+                local netEndConn = nil
+                local uiTextConn = nil
 
                 local function cleanupChain()
                     isChainRunning = false
@@ -3300,10 +3317,7 @@ do
 
                     Combat.UnequipKnife()
                 end
-                local function TryEliminateTarget(
-                    plr: Player,
-                    rawName: string?
-                )
+                local function TryEliminateTarget(plr, rawName)
                     if not isChainRunning or State.IsTerminated or (SETTINGS.RoundMode ~= 'Assassin' and SETTINGS.RoundMode ~= 'Clear') then
                         isChainRunning = false
 
@@ -3326,7 +3340,7 @@ do
                         return
                     end
 
-                    local aliveCount = CountAliveRoundPlayers()
+                    local aliveCount, aliveEnemies = CountAliveStats()
 
                     if SETTINGS.RoundMode == 'Clear' then
                         if aliveCount <= 1 then
@@ -3344,7 +3358,7 @@ do
 
                             return
                         end
-                        if SETTINGS.GameMode == 'Twin' and (aliveCount <= 2 or CountAliveEnemies() == 0) then
+                        if SETTINGS.GameMode == 'Twin' and (aliveCount <= 2 or aliveEnemies == 0) then
                             State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{412}\u{440}\u{430}\u{433}\u{43e}\u{432} \u{43d}\u{435} \u{43e}\u{441}\u{442}\u{430}\u{43b}\u{43e}\u{441}\u{44c} (\u{442}\u{43e}\u{43b}\u{44c}\u{43a}\u{43e} \u{441}\u{432}\u{43e}\u{438}). \u{421}\u{442}\u{43e}\u{43f}.', Color3.fromRGB(100, 255, 120))
 
                             isChainRunning = false
@@ -3362,16 +3376,16 @@ do
                 local chainOk, chainErr = pcall(function()
                     if changeTargetEvent then
                         netTargetConn = changeTargetEvent.OnClientEvent:Connect(function(
-                            targetName: any,
+                            targetName,
                             _,
                             _,
-                            targetUserId: any
+                            targetUserId
                         )
                             if not isChainRunning or State.IsTerminated then
                                 return
                             end
 
-                            local targetPlr: Player? = nil
+                            local targetPlr = nil
 
                             if typeof(targetUserId) == 'number' and targetUserId > 0 then
                                 targetPlr = Players:GetPlayerByUserId(targetUserId)
@@ -3397,6 +3411,7 @@ do
                     end
 
                     local targetLabel = FindTargetLabel()
+                    local lastTargetLabelScan = os.clock()
 
                     local function CheckFromUi()
                         if not isChainRunning or State.IsTerminated then
@@ -3448,10 +3463,10 @@ do
                             break
                         end
 
-                        local aliveCount = CountAliveRoundPlayers()
+                        local aliveCount, aliveEnemies = CountAliveStats()
                         local stopLimit = (SETTINGS.RoundMode == 'Clear') and 1 or 2
 
-                        if aliveCount <= stopLimit or (SETTINGS.GameMode == 'Twin' and CountAliveEnemies() == 0) then
+                        if aliveCount <= stopLimit or (SETTINGS.GameMode == 'Twin' and aliveEnemies == 0) then
                             State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: ' .. (aliveCount <= 1 and '\u{41e}\u{441}\u{442}\u{430}\u{43b}\u{441}\u{44f} 1 \u{443}\u{447}\u{430}\u{441}\u{442}\u{43d}\u{438}\u{43a} (\u{442}\u{43e}\u{43b}\u{44c}\u{43a}\u{43e} \u{432}\u{44b})' or '\u{412}\u{440}\u{430}\u{433}\u{43e}\u{432} \u{43d}\u{435} \u{43e}\u{441}\u{442}\u{430}\u{43b}\u{43e}\u{441}\u{44c}') .. '. \u{417}\u{430}\u{432}\u{435}\u{440}\u{448}\u{435}\u{43d}\u{43e}.', Color3.fromRGB(100, 255, 120))
 
                             break
@@ -3483,13 +3498,18 @@ do
                                 uiTextConn = nil
                             end
 
-                            targetLabel = FindTargetLabel()
+                            local nowClock = os.clock()
 
-                            if targetLabel then
-                                uiTextConn = targetLabel:GetPropertyChangedSignal('Text'):Connect(function(
-                                )
-                                    CheckFromUi()
-                                end)
+                            if nowClock - lastTargetLabelScan >= 0.75 then
+                                lastTargetLabelScan = nowClock
+                                targetLabel = FindTargetLabel()
+
+                                if targetLabel then
+                                    uiTextConn = targetLabel:GetPropertyChangedSignal('Text'):Connect(function(
+                                    )
+                                        CheckFromUi()
+                                    end)
+                                end
                             end
                         end
 
@@ -3563,16 +3583,40 @@ do
                     return
                 end
 
+                local targetLabel = FindTargetLabel()
+                local lastLabelScan = os.clock()
                 local killStart = os.clock()
 
                 while os.clock() - killStart < 15 and not State.IsTerminated and Network.RoundInProgress() do
-                    local target = RunTargetScan() or FindRemainingAlivePlayer()
+                    if not targetLabel or not targetLabel.Parent then
+                        local nowClock = os.clock()
 
+                        if nowClock - lastLabelScan >= 0.75 then
+                            lastLabelScan = nowClock
+                            targetLabel = FindTargetLabel()
+                        end
+                    end
+
+                    local target = nil
+
+                    if targetLabel and IsTargetVisible(targetLabel) then
+                        local cleaned = Network.CleanNickname(targetLabel.Text)
+
+                        if cleaned ~= '' and cleaned ~= 'Label' and cleaned ~= 'None' then
+                            target = FindPlayerByName(cleaned)
+                        end
+                    end
+                    if not target then
+                        target = FindRemainingAlivePlayer()
+                    end
                     if not target then
                         break
                     end
-                    if SETTINGS.GameMode == 'Twin' and Network.IsTwinPlayer(target, target.Name) then
-                        if CountAliveEnemies() == 0 then
+
+                    local remaining, aliveEnemies = CountAliveStats()
+
+                    if SETTINGS.GameMode == 'Twin' and Network.IsTwinPlayer(target) then
+                        if aliveEnemies == 0 then
                             break
                         end
                     end
@@ -3591,9 +3635,9 @@ do
                     Combat.TurboKill(target, knife)
                     task.wait(0.08)
 
-                    local remaining = CountAliveRoundPlayers()
+                    remaining, aliveEnemies = CountAliveStats()
 
-                    if remaining <= 1 or (SETTINGS.GameMode == 'Twin' and CountAliveEnemies() == 0) then
+                    if remaining <= 1 or (SETTINGS.GameMode == 'Twin' and aliveEnemies == 0) then
                         break
                     end
                 end
@@ -3612,7 +3656,7 @@ do
             return Combat
         end
 
-        function __DARKLUA_BUNDLE_MODULES.g(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.g()
             local v = __DARKLUA_BUNDLE_MODULES.cache.g
 
             if not v then
@@ -3637,9 +3681,45 @@ do
             local rt = State.rt
             local PotatoMode = {}
             local RenderingDisabled = false
-            local SavedLighting: {GlobalShadows: boolean, FogEnd: number, Brightness: number}? = nil
+            local SavedLighting = nil
+            local EffectsToDestroy = {
+                ['Decal'] = true,
+                ['Texture'] = true,
+                ['Sky'] = true,
+                ['Atmosphere'] = true,
+                ['SunRaysEffect'] = true,
+                ['BloomEffect'] = true,
+                ['BlurEffect'] = true,
+                ['ColorCorrectionEffect'] = true,
+                ['DepthOfFieldEffect'] = true,
+                ['ParticleEmitter'] = true,
+                ['Trail'] = true,
+                ['Fire'] = true,
+                ['Smoke'] = true,
+                ['Sparkles'] = true,
+            }
 
-            function PotatoMode.setTargetFps(fps: number): boolean
+            local function IsCharacterInstance(inst)
+                return (inst:IsA('Model') and (Players:GetPlayerFromCharacter(inst) ~= nil or inst:FindFirstChildOfClass('Humanoid') ~= nil))
+            end
+            local function makePartPotato(v)
+                if EffectsToDestroy[v.ClassName] then
+                    v:Destroy()
+
+                    return
+                end
+                if not RenderingDisabled and v:IsA('BasePart') then
+                    v.Material = Enum.Material.SmoothPlastic
+                    v.Reflectance = 0
+                    v.CastShadow = false
+
+                    if v:IsA('MeshPart') then
+                        v.TextureID = ''
+                    end
+                end
+            end
+
+            function PotatoMode.setTargetFps(fps)
                 local fn = setfpscap or (getgenv and getgenv().setfpscap) or set_fps_cap or (getgenv and getgenv().set_fps_cap)
 
                 if typeof(fn) == 'function' then
@@ -3660,43 +3740,6 @@ do
                 end
             end
             function PotatoMode.applyPotatoMode()
-                local EffectsToDestroy = {
-                    ['Decal'] = true,
-                    ['Texture'] = true,
-                    ['PostEffect'] = true,
-                    ['Sky'] = true,
-                    ['Atmosphere'] = true,
-                    ['SunRaysEffect'] = true,
-                    ['BloomEffect'] = true,
-                    ['BlurEffect'] = true,
-                    ['ColorCorrectionEffect'] = true,
-                    ['DepthOfFieldEffect'] = true,
-                    ['ParticleEmitter'] = true,
-                    ['Trail'] = true,
-                    ['Fire'] = true,
-                    ['Smoke'] = true,
-                    ['Sparkles'] = true,
-                }
-
-                local function IsCharacterInstance(inst: Instance): boolean
-                    return (inst:IsA('Model') and (Players:GetPlayerFromCharacter(inst) ~= nil or inst:FindFirstChildOfClass('Humanoid') ~= nil))
-                end
-                local function makePartPotato(v: Instance)
-                    if v:IsA('BasePart') then
-                        if not RenderingDisabled then
-                            v.Material = Enum.Material.SmoothPlastic
-                            v.Reflectance = 0
-                            v.CastShadow = false
-
-                            if v:IsA('MeshPart') then
-                                v.TextureID = ''
-                            end
-                        end
-                    elseif EffectsToDestroy[v.ClassName] then
-                        v:Destroy()
-                    end
-                end
-
                 if SETTINGS.PotatoMode then
                     local supported = PotatoMode.setTargetFps(SETTINGS.FpsCap)
 
@@ -3707,11 +3750,12 @@ do
                     pcall(function()
                         StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
                     end)
-                    pcall(function()
+
+                    local ok3d = pcall(function()
                         RunService:Set3dRenderingEnabled(false)
                     end)
 
-                    RenderingDisabled = true
+                    RenderingDisabled = ok3d
 
                     if not SavedLighting then
                         SavedLighting = {
@@ -3766,7 +3810,7 @@ do
                             if not SETTINGS.PotatoMode or State.IsTerminated then
                                 return
                             end
-                            if child:IsA('BasePart') or EffectsToDestroy[child.ClassName] then
+                            if EffectsToDestroy[child.ClassName] or (not RenderingDisabled and child:IsA('BasePart')) then
                                 makePartPotato(child)
 
                                 return
@@ -3779,7 +3823,7 @@ do
 
                                     task.wait(0.1)
 
-                                    if not SETTINGS.PotatoMode or State.IsTerminated then
+                                    if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent then
                                         return
                                     end
                                     if IsCharacterInstance(child) then
@@ -3788,8 +3832,20 @@ do
 
                                     makePartPotato(child)
 
+                                    local processed = 0
+
                                     for _, v in ipairs(child:GetDescendants())do
+                                        if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent then
+                                            break
+                                        end
+
                                         makePartPotato(v)
+
+                                        processed = processed + 1
+
+                                        if processed % 500 == 0 then
+                                            task.wait()
+                                        end
                                     end
                                 end)
                             end
@@ -3800,7 +3856,7 @@ do
                             if not SETTINGS.PotatoMode or State.IsTerminated then
                                 return
                             end
-                            if child:IsA('BasePart') or EffectsToDestroy[child.ClassName] then
+                            if EffectsToDestroy[child.ClassName] or (not RenderingDisabled and child:IsA('BasePart')) then
                                 makePartPotato(child)
 
                                 return
@@ -3809,14 +3865,26 @@ do
                             task.spawn(function()
                                 task.wait(0.1)
 
-                                if not SETTINGS.PotatoMode or State.IsTerminated then
+                                if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent then
                                     return
                                 end
 
                                 makePartPotato(child)
 
+                                local processed = 0
+
                                 for _, v in ipairs(child:GetDescendants())do
+                                    if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent then
+                                        break
+                                    end
+
                                     makePartPotato(v)
+
+                                    processed = processed + 1
+
+                                    if processed % 500 == 0 then
+                                        task.wait()
+                                    end
                                 end
                             end)
                         end))
@@ -3875,7 +3943,7 @@ do
             return PotatoMode
         end
 
-        function __DARKLUA_BUNDLE_MODULES.h(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.h()
             local v = __DARKLUA_BUNDLE_MODULES.cache.h
 
             if not v then
@@ -3898,15 +3966,68 @@ do
             local SETTINGS = State.SETTINGS
             local Rejoin = {}
             local rejoinAttempts = 0
-            local MAX_REJOIN_ATTEMPTS = 5
+            local FALLBACK_MM2_PLACE_ID = 142823291
+            local fatalErrorDetected = false
+            local teleportGen = 0
 
-            Rejoin.OnCountdownUpdate = nil::((text:string, color:Color3) -> ())?
+            Rejoin.OnCountdownUpdate = nil
+            Rejoin.IsCountdownVisible = nil
 
-            function Rejoin.ResetAttempts()
-                rejoinAttempts = 0
+            local function ShouldUpdateCountdown()
+                if not Rejoin.OnCountdownUpdate then
+                    return false
+                end
+                if Rejoin.IsCountdownVisible and not Rejoin.IsCountdownVisible() then
+                    return false
+                end
+
+                return true
             end
 
-            local function IsFatalDisconnectMessage(msg: string?): boolean
+            function Rejoin.RefreshCountdownDisplay()
+                if not ShouldUpdateCountdown() then
+                    return
+                end
+                if not SETTINGS.AutoRejoinEnabled then
+                    (Rejoin.OnCountdownUpdate)('\u{421}\u{442}\u{430}\u{442}\u{443}\u{441}: \u{412}\u{42b}\u{41a}\u{41b}\u{42e}\u{427}\u{415}\u{41d}', Color3.fromRGB(180, 180, 190))
+
+                    return
+                end
+                if State.RejoinPending then
+                    (Rejoin.OnCountdownUpdate)('\u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{43b}\u{43e}\u{431}\u{431}\u{438} \u{434}\u{43b}\u{44f} \u{43f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434}\u{430}...', Color3.fromRGB(255, 200, 100))
+
+                    return
+                end
+
+                local elapsed = os.clock() - State.RejoinStartTime
+                local remaining = math.max(0, math.floor(SETTINGS.RejoinTime - elapsed))
+                local h = math.floor(remaining / 3600)
+                local m = math.floor((remaining % 3600) / 60)
+                local s = math.floor(remaining % 60)(Rejoin.OnCountdownUpdate)(string.format('\u{414}\u{43e} \u{43f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434}\u{430}: %02d:%02d:%02d', h, m, s), Color3.fromRGB(150, 220, 255))
+            end
+            function Rejoin.ResetAttempts()
+                rejoinAttempts = 0
+                fatalErrorDetected = false
+            end
+
+            local function GetTargetPlaceId()
+                return (typeof(game.PlaceId) == 'number' and game.PlaceId > 0) and game.PlaceId or FALLBACK_MM2_PLACE_ID
+            end
+            local function GetBackoffSeconds(attempt, baseSec)
+                local step = math.min(math.max(attempt - 1, 0), 5)
+
+                return math.min((baseSec or 3) * (2 ^ step), 60)
+            end
+            local function IsServerUnavailableMessage(msg)
+                if typeof(msg) ~= 'string' or msg == '' then
+                    return false
+                end
+
+                local lower = string.lower(msg)
+
+                return string.find(lower, 'shut down', 1, true) ~= nil or string.find(lower, 'shutdown', 1, true) ~= nil or string.find(lower, '274', 1, true) ~= nil or string.find(lower, '288', 1, true) ~= nil or string.find(lower, '277', 1, true) ~= nil or string.find(lower, '279', 1, true) ~= nil or string.find(lower, '524', 1, true) ~= nil or string.find(lower, '529', 1, true) ~= nil or string.find(lower, '769', 1, true) ~= nil or string.find(lower, '773', 1, true) ~= nil or string.find(lower, 'server closed', 1, true) ~= nil or string.find(lower, 'has closed', 1, true) ~= nil or string.find(lower, 'game has ended', 1, true) ~= nil or string.find(lower, 'failed to connect', 1, true) ~= nil or string.find(lower, 'lost connection', 1, true) ~= nil or string.find(lower, 'unable to join', 1, true) ~= nil or string.find(lower, 'no longer available', 1, true) ~= nil or string.find(lower, 'maintenance', 1, true) ~= nil
+            end
+            local function IsFatalDisconnectMessage(msg)
                 if typeof(msg) ~= 'string' or msg == '' then
                     return false
                 end
@@ -3920,12 +4041,11 @@ do
                 return false
             end
 
-            function Rejoin.DoRejoin(
-                reason: string?,
-                isManual: boolean?,
-                targetMode: string?
-            )
+            function Rejoin.DoRejoin(reason, isManual, targetMode)
                 if State.isTeleporting or State.IsTerminated then
+                    return
+                end
+                if not isManual and fatalErrorDetected then
                     return
                 end
 
@@ -3935,30 +4055,30 @@ do
                 if isTimer and not isManual and not SETTINGS.AutoRejoinEnabled then
                     return
                 end
-                if not isManual and rejoinAttempts >= MAX_REJOIN_ATTEMPTS then
-                    warn('[AutoRejoin] \u{41f}\u{440}\u{435}\u{432}\u{44b}\u{448}\u{435}\u{43d} \u{43b}\u{438}\u{43c}\u{438}\u{442} \u{43f}\u{43e}\u{43f}\u{44b}\u{442}\u{43e}\u{43a} \u{440}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442}\u{430} (' .. tostring(MAX_REJOIN_ATTEMPTS) .. '). \u{41e}\u{441}\u{442}\u{430}\u{43d}\u{43e}\u{432}\u{43a}\u{430}.')
-                    State.UpdateStatus('\u{420}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442}: \u{43b}\u{438}\u{43c}\u{438}\u{442} \u{43f}\u{43e}\u{43f}\u{44b}\u{442}\u{43e}\u{43a} \u{438}\u{441}\u{447}\u{435}\u{440}\u{43f}\u{430}\u{43d}', Color3.fromRGB(255, 80, 80))
 
-                    return
-                end
+                rejoinAttempts = rejoinAttempts + 1
+                teleportGen = teleportGen + 1
+
+                local myGen = teleportGen
 
                 State.isTeleporting = true
-                rejoinAttempts = rejoinAttempts + 1
 
-                print(string.format('[AutoRejoin] \u{417}\u{430}\u{43f}\u{443}\u{441}\u{43a} \u{440}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442}\u{430} (%s, \u{43f}\u{43e}\u{43f}\u{44b}\u{442}\u{43a}\u{430} %d/%d)...', targetReason, rejoinAttempts, MAX_REJOIN_ATTEMPTS))
+                print(string.format('[AutoRejoin] \u{417}\u{430}\u{43f}\u{443}\u{441}\u{43a} \u{440}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442}\u{430} (%s, \u{43f}\u{43e}\u{43f}\u{44b}\u{442}\u{43a}\u{430} #%d)...', targetReason, rejoinAttempts))
                 State.UpdateStatus(string.format('\u{420}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442} (%s, #%d)...', targetReason, rejoinAttempts), Color3.fromRGB(255, 200, 100))
                 pcall(function()
                     GuiService:ClearError()
                 end)
 
+                local placeId = GetTargetPlaceId()
                 local success = false
-                local preferSame = (targetMode ~= 'Random') and (SETTINGS.RejoinServerMode == 'Same' or not isTimer or targetMode == 'Same')
+                local forceRandom = (targetMode == 'Random') or (not isManual and rejoinAttempts >= 2)
+                local preferSame = (not forceRandom) and (SETTINGS.RejoinServerMode == 'Same' or not isTimer or targetMode == 'Same')
 
                 if preferSame and typeof(game.JobId) == 'string' and game.JobId ~= '' then
                     State.UpdateStatus('\u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{442}\u{435}\u{43a}\u{443}\u{449}\u{438}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440} (JobId)...', Color3.fromRGB(150, 200, 255))
 
                     local ok, err = pcall(function()
-                        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+                        TeleportService:TeleportToPlaceInstance(placeId, game.JobId, LocalPlayer)
                     end)
 
                     if ok then
@@ -3968,16 +4088,18 @@ do
                     end
                 end
                 if not success then
-                    State.UpdateStatus('\u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440} \u{438}\u{433}\u{440}\u{44b}...', Color3.fromRGB(150, 200, 255))
+                    State.UpdateStatus('\u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{43d}\u{43e}\u{432}\u{44b}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440} \u{438}\u{433}\u{440}\u{44b}...', Color3.fromRGB(150, 200, 255))
                     pcall(function()
-                        TeleportService:Teleport(game.PlaceId, LocalPlayer)
+                        TeleportService:Teleport(placeId, LocalPlayer)
                     end)
                 end
 
-                local backoff = math.min(5 * (2 ^ (rejoinAttempts - 1)), 60)
+                local backoff = math.min(5 * (2 ^ math.min(rejoinAttempts - 1, 4)), 60)
 
                 task.delay(backoff, function()
-                    State.isTeleporting = false
+                    if teleportGen == myGen then
+                        State.isTeleporting = false
+                    end
                 end)
             end
             function Rejoin.Init()
@@ -3992,76 +4114,88 @@ do
                         return
                     end
                     if IsFatalDisconnectMessage(errorMessage) then
+                        fatalErrorDetected = true
                         State.isTeleporting = false
 
                         State.UpdateStatus('\u{420}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442} \u{43e}\u{442}\u{43c}\u{435}\u{43d}\u{435}\u{43d}: \u{444}\u{430}\u{442}\u{430}\u{43b}\u{44c}\u{43d}\u{430}\u{44f} \u{43e}\u{448}\u{438}\u{431}\u{43a}\u{430}', Color3.fromRGB(255, 80, 80))
 
                         return
                     end
-                    if rejoinAttempts >= MAX_REJOIN_ATTEMPTS then
-                        State.isTeleporting = false
-
-                        warn('[AutoRejoin] \u{414}\u{43e}\u{441}\u{442}\u{438}\u{433}\u{43d}\u{443}\u{442} \u{43b}\u{438}\u{43c}\u{438}\u{442} \u{43f}\u{43e}\u{43f}\u{44b}\u{442}\u{43e}\u{43a} \u{43f}\u{43e}\u{441}\u{43b}\u{435} \u{441}\u{431}\u{43e}\u{44f} \u{442}\u{435}\u{43b}\u{435}\u{43f}\u{43e}\u{440}\u{442}\u{430}.')
-                        State.UpdateStatus('\u{420}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442}: \u{43b}\u{438}\u{43c}\u{438}\u{442} \u{43f}\u{43e}\u{43f}\u{44b}\u{442}\u{43e}\u{43a} \u{438}\u{441}\u{447}\u{435}\u{440}\u{43f}\u{430}\u{43d}', Color3.fromRGB(255, 80, 80))
-
-                        return
-                    end
 
                     rejoinAttempts = rejoinAttempts + 1
 
-                    local waitSec = math.min(2 * (2 ^ (rejoinAttempts - 1)), 30)
+                    local waitSec = GetBackoffSeconds(rejoinAttempts, 3)
 
-                    warn(string.format('[AutoRejoin] \u{41e}\u{448}\u{438}\u{431}\u{43a}\u{430} \u{438}\u{43d}\u{438}\u{446}\u{438}\u{430}\u{43b}\u{438}\u{437}\u{430}\u{446}\u{438}\u{438} \u{442}\u{435}\u{43b}\u{435}\u{43f}\u{43e}\u{440}\u{442}\u{430}: %s (%s). \u{41f}\u{43e}\u{432}\u{442}\u{43e}\u{440} #%d \u{447}\u{435}\u{440}\u{435}\u{437} %d \u{441}...', tostring(errorMessage), tostring(teleportResult), rejoinAttempts, waitSec))
-                    State.UpdateStatus(string.format('\u{41e}\u{448}\u{438}\u{431}\u{43a}\u{430} \u{43f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434}\u{430}. \u{41f}\u{43e}\u{432}\u{442}\u{43e}\u{440} #%d \u{447}\u{435}\u{440}\u{435}\u{437} %d\u{441}...', rejoinAttempts, waitSec), Color3.fromRGB(255, 100, 100))
+                    warn(string.format('[AutoRejoin] \u{41e}\u{448}\u{438}\u{431}\u{43a}\u{430} \u{438}\u{43d}\u{438}\u{446}\u{438}\u{430}\u{43b}\u{438}\u{437}\u{430}\u{446}\u{438}\u{438} \u{442}\u{435}\u{43b}\u{435}\u{43f}\u{43e}\u{440}\u{442}\u{430}: %s (%s). \u{41d}\u{43e}\u{432}\u{44b}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440} #%d \u{447}\u{435}\u{440}\u{435}\u{437} %d \u{441}...', tostring(errorMessage), tostring(teleportResult), rejoinAttempts, waitSec))
+                    State.UpdateStatus(string.format('\u{421}\u{431}\u{43e}\u{439} \u{442}\u{435}\u{43b}\u{435}\u{43f}\u{43e}\u{440}\u{442}\u{430}. \u{41d}\u{43e}\u{432}\u{44b}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440} \u{447}\u{435}\u{440}\u{435}\u{437} %d\u{441} (#%d)...', waitSec, rejoinAttempts), Color3.fromRGB(255, 100, 100))
+
+                    teleportGen = teleportGen + 1
+
+                    local myGen = teleportGen
+
+                    State.isTeleporting = true
+
                     task.wait(waitSec)
 
-                    if State.IsTerminated then
+                    if State.IsTerminated or fatalErrorDetected then
+                        if teleportGen == myGen then
+                            State.isTeleporting = false
+                        end
+
                         return
                     end
 
                     pcall(function()
                         GuiService:ClearError()
                     end)
-
-                    if typeof(game.JobId) == 'string' and game.JobId ~= '' then
-                        pcall(function()
-                            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
-                        end)
-                    else
-                        pcall(function()
-                            TeleportService:Teleport(game.PlaceId, LocalPlayer)
-                        end)
-                    end
-
-                    State.isTeleporting = false
+                    pcall(function()
+                        TeleportService:Teleport(GetTargetPlaceId(), LocalPlayer)
+                    end)
+                    task.delay(math.min(waitSec + 5, 60), function()
+                        if teleportGen == myGen then
+                            State.isTeleporting = false
+                        end
+                    end)
                 end))
                 State.RegisterConnection(GuiService.ErrorMessageChanged:Connect(function(
                     msg
                 )
-                    if State.IsTerminated or State.isTeleporting then
+                    if State.IsTerminated or State.isTeleporting or fatalErrorDetected then
                         return
                     end
                     if typeof(msg) == 'string' and msg ~= '' then
                         if IsFatalDisconnectMessage(msg) then
+                            fatalErrorDetected = true
+
                             warn('[AutoRejoin] \u{41e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{435}\u{43d} \u{432}\u{445}\u{43e}\u{434} \u{441} \u{434}\u{440}\u{443}\u{433}\u{43e}\u{433}\u{43e} \u{443}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{441}\u{442}\u{432}\u{430} \u{438}\u{43b}\u{438} \u{431}\u{43b}\u{43e}\u{43a}\u{438}\u{440}\u{43e}\u{432}\u{43a}\u{430}. \u{410}\u{432}\u{442}\u{43e}\u{440}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442} \u{43e}\u{442}\u{43c}\u{435}\u{43d}\u{435}\u{43d}: ' .. msg)
                             State.UpdateStatus('\u{412}\u{445}\u{43e}\u{434} \u{441} \u{434}\u{440}\u{443}\u{433}\u{43e}\u{433}\u{43e} \u{443}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{441}\u{442}\u{432}\u{430}! \u{421}\u{442}\u{43e}\u{43f}', Color3.fromRGB(255, 80, 80))
 
                             return
                         end
-                        if rejoinAttempts >= MAX_REJOIN_ATTEMPTS then
-                            return
-                        end
 
                         local lower = string.lower(msg)
-                        local isKick = string.find(lower, '267', 1, true) or string.find(lower, 'kick', 1, true) or string.find(lower, 'moderator', 1, true)
-                        local waitSec = isKick and 3 or math.min(2 * (2 ^ rejoinAttempts), 30)
+                        local isServerUnavailable = IsServerUnavailableMessage(msg)
+                        local isKick = (not isServerUnavailable) and (string.find(lower, '267', 1, true) or string.find(lower, 'kick', 1, true) or string.find(lower, 'moderator', 1, true))
+                        local targetMode = 'Random'
+                        local waitSec = GetBackoffSeconds(rejoinAttempts + 1, 3)
+                        local reason = '\u{421}\u{431}\u{43e}\u{439} \u{441}\u{435}\u{442}\u{438} / \u{434}\u{438}\u{441}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442}'
 
-                        warn(string.format('[AutoRejoin] \u{41e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{435}\u{43d} %s: %s. \u{41f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{442}\u{43e}\u{442} \u{436}\u{435} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440} \u{447}\u{435}\u{440}\u{435}\u{437} %d \u{441}...', isKick and '\u{43a}\u{438}\u{43a} (267)' or '\u{441}\u{431}\u{43e}\u{439} \u{441}\u{435}\u{442}\u{438}', msg, waitSec))
-                        State.UpdateStatus(string.format('%s! \u{41f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434} \u{447}\u{435}\u{440}\u{435}\u{437} %d\u{441}...', isKick and '\u{41a}\u{438}\u{43a} (267)' or '\u{421}\u{431}\u{43e}\u{439} \u{441}\u{435}\u{442}\u{438}', waitSec), Color3.fromRGB(255, 80, 80))
+                        if isServerUnavailable then
+                            targetMode = 'Random'
+                            waitSec = 2
+                            reason = '\u{421}\u{435}\u{440}\u{432}\u{435}\u{440} \u{432}\u{44b}\u{43a}\u{43b}\u{44e}\u{447}\u{435}\u{43d} / \u{441}\u{431}\u{43e}\u{439} \u{441}\u{43e}\u{435}\u{434}\u{438}\u{43d}\u{435}\u{43d}\u{438}\u{44f}'
+                        elseif isKick then
+                            targetMode = 'Same'
+                            waitSec = 3
+                            reason = '\u{41a}\u{438}\u{43a} \u{441} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440}\u{430} (267)'
+                        end
+
+                        warn(string.format('[AutoRejoin] \u{41e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{435}\u{43d} %s: %s. \u{41f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434} (%s) \u{447}\u{435}\u{440}\u{435}\u{437} %d \u{441}...', reason, msg, targetMode, waitSec))
+                        State.UpdateStatus(string.format('%s! \u{41f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434} \u{447}\u{435}\u{440}\u{435}\u{437} %d\u{441}...', reason, waitSec), Color3.fromRGB(255, 80, 80))
                         task.wait(waitSec)
 
-                        if not State.IsTerminated then
-                            Rejoin.DoRejoin(isKick and '\u{41a}\u{438}\u{43a} \u{441} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440}\u{430} (267)' or '\u{421}\u{431}\u{43e}\u{439} \u{441}\u{435}\u{442}\u{438} / \u{434}\u{438}\u{441}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442}', false, 'Same')
+                        if not State.IsTerminated and not fatalErrorDetected then
+                            Rejoin.DoRejoin(reason, false, targetMode)
                         end
                     end
                 end))
@@ -4096,8 +4230,8 @@ do
                         return
                     end
 
-                    local function OnErrorPrompt(child: Instance)
-                        if State.IsTerminated or State.isTeleporting then
+                    local function OnErrorPrompt(child)
+                        if State.IsTerminated or State.isTeleporting or fatalErrorDetected then
                             return
                         end
                         if not child or not child:IsA('GuiObject') then
@@ -4106,7 +4240,7 @@ do
 
                         task.wait(0.5)
 
-                        if not child.Parent then
+                        if not child.Parent or State.IsTerminated or State.isTeleporting or fatalErrorDetected then
                             return
                         end
 
@@ -4114,20 +4248,34 @@ do
                         local msg = (msgLabel and msgLabel:IsA('TextLabel') and msgLabel.Text) or child.Name
 
                         if IsFatalDisconnectMessage(msg) then
+                            fatalErrorDetected = true
+
                             warn('[AutoRejoin] \u{424}\u{430}\u{442}\u{430}\u{43b}\u{44c}\u{43d}\u{430}\u{44f} \u{43e}\u{448}\u{438}\u{431}\u{43a}\u{430} CoreGui. \u{41e}\u{441}\u{442}\u{430}\u{43d}\u{43e}\u{432}\u{43a}\u{430}: ' .. tostring(msg))
+
+                            return
+                        end
+                        if IsServerUnavailableMessage(msg) then
+                            warn('[AutoRejoin] CoreGui \u{43e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{438}\u{43b} \u{43e}\u{441}\u{442}\u{430}\u{43d}\u{43e}\u{432}\u{43a}\u{443}/\u{441}\u{431}\u{43e}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440}\u{430}: ' .. tostring(msg) .. '. \u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{43d}\u{43e}\u{432}\u{44b}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440}...')
+                            task.wait(1.5)
+
+                            if not State.IsTerminated and not State.isTeleporting and not fatalErrorDetected then
+                                Rejoin.DoRejoin('\u{421}\u{435}\u{440}\u{432}\u{435}\u{440} \u{432}\u{44b}\u{43a}\u{43b}\u{44e}\u{447}\u{435}\u{43d} (CoreGui)', false, 'Random')
+                            end
 
                             return
                         end
 
                         local lower = string.lower(msg)
-                        local isKick = string.find(lower, '267', 1, true) or string.find(lower, 'kick', 1, true) or string.find(lower, 'moderator', 1, true) or string.find(lower, 'disconnect', 1, true) or string.find(lower, 'lost', 1, true) or child.Name == 'ErrorPrompt'
+                        local isPromptError = string.find(lower, '267', 1, true) or string.find(lower, 'kick', 1, true) or string.find(lower, 'moderator', 1, true) or string.find(lower, 'disconnect', 1, true) or string.find(lower, 'lost', 1, true) or child.Name == 'ErrorPrompt'
 
-                        if isKick then
-                            warn('[AutoRejoin] CoreGui \u{43e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{438}\u{43b} \u{43e}\u{43a}\u{43d}\u{43e} \u{43e}\u{448}\u{438}\u{431}\u{43a}\u{438}: ' .. tostring(msg) .. '. \u{41f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{442}\u{43e}\u{442} \u{436}\u{435} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440}...')
+                        if isPromptError then
+                            local mode = (rejoinAttempts >= 1) and 'Random' or 'Same'
+
+                            warn('[AutoRejoin] CoreGui \u{43e}\u{431}\u{43d}\u{430}\u{440}\u{443}\u{436}\u{438}\u{43b} \u{43e}\u{43a}\u{43d}\u{43e} \u{43e}\u{448}\u{438}\u{431}\u{43a}\u{438}: ' .. tostring(msg) .. '. \u{41f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434} (' .. mode .. ')...')
                             task.wait(2)
 
-                            if not State.IsTerminated and not State.isTeleporting then
-                                Rejoin.DoRejoin('\u{41a}\u{438}\u{43a} CoreGui (267)', false, 'Same')
+                            if not State.IsTerminated and not State.isTeleporting and not fatalErrorDetected then
+                                Rejoin.DoRejoin('\u{41e}\u{448}\u{438}\u{431}\u{43a}\u{430} CoreGui', false, mode)
                             end
                         end
                     end
@@ -4137,6 +4285,20 @@ do
                     end
 
                     State.RegisterConnection(promptOverlay.ChildAdded:Connect(OnErrorPrompt))
+
+                    while not State.IsTerminated do
+                        task.wait(4)
+
+                        if not State.isTeleporting and not fatalErrorDetected and promptOverlay.Parent then
+                            for _, c in ipairs(promptOverlay:GetChildren())do
+                                if c:IsA('GuiObject') and (c.Visible or c.Name == 'ErrorPrompt') then
+                                    OnErrorPrompt(c)
+
+                                    break
+                                end
+                            end
+                        end
+                    end
                 end)
                 task.spawn(function()
                     while not State.IsTerminated do
@@ -4146,8 +4308,8 @@ do
                             State.RejoinStartTime = os.clock()
                             State.RejoinPending = false
 
-                            if Rejoin.OnCountdownUpdate then
-                                Rejoin.OnCountdownUpdate('\u{421}\u{442}\u{430}\u{442}\u{443}\u{441}: \u{412}\u{42b}\u{41a}\u{41b}\u{42e}\u{427}\u{415}\u{41d}', Color3.fromRGB(180, 180, 190))
+                            if ShouldUpdateCountdown() then
+                                (Rejoin.OnCountdownUpdate)('\u{421}\u{442}\u{430}\u{442}\u{443}\u{441}: \u{412}\u{42b}\u{41a}\u{41b}\u{42e}\u{427}\u{415}\u{41d}', Color3.fromRGB(180, 180, 190))
                             end
 
                             continue
@@ -4155,15 +4317,14 @@ do
 
                         local elapsed = os.clock() - State.RejoinStartTime
                         local remaining = math.max(0, math.floor(SETTINGS.RejoinTime - elapsed))
-                        local h = math.floor(remaining / 3600)
-                        local m = math.floor((remaining % 3600) / 60)
-                        local s = math.floor(remaining % 60)
 
-                        if Rejoin.OnCountdownUpdate then
+                        if ShouldUpdateCountdown() then
                             if State.RejoinPending then
-                                Rejoin.OnCountdownUpdate('\u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{43b}\u{43e}\u{431}\u{431}\u{438} \u{434}\u{43b}\u{44f} \u{43f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434}\u{430}...', Color3.fromRGB(255, 200, 100))
+                                (Rejoin.OnCountdownUpdate)('\u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{43b}\u{43e}\u{431}\u{431}\u{438} \u{434}\u{43b}\u{44f} \u{43f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434}\u{430}...', Color3.fromRGB(255, 200, 100))
                             else
-                                Rejoin.OnCountdownUpdate(string.format('\u{414}\u{43e} \u{43f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434}\u{430}: %02d:%02d:%02d', h, m, s), Color3.fromRGB(150, 220, 255))
+                                local h = math.floor(remaining / 3600)
+                                local m = math.floor((remaining % 3600) / 60)
+                                local s = math.floor(remaining % 60)(Rejoin.OnCountdownUpdate)(string.format('\u{414}\u{43e} \u{43f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434}\u{430}: %02d:%02d:%02d', h, m, s), Color3.fromRGB(150, 220, 255))
                             end
                         end
                         if remaining <= 0 and not State.isTeleporting then
@@ -4179,13 +4340,16 @@ do
                 end)
                 State.RegisterCleanup(function()
                     Rejoin.OnCountdownUpdate = nil
+                    Rejoin.IsCountdownVisible = nil
+                    fatalErrorDetected = false
+                    teleportGen = teleportGen + 1
                 end)
             end
 
             return Rejoin
         end
 
-        function __DARKLUA_BUNDLE_MODULES.i(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.i()
             local v = __DARKLUA_BUNDLE_MODULES.cache.i
 
             if not v then
@@ -4213,11 +4377,16 @@ do
             local SETTINGS = State.SETTINGS
             local StatsData = State.StatsData
             local Gui = {}
-            local CloseBtnRef: TextButton? = nil
-            local dragEndConn: RBXScriptConnection? = nil
-            local dragRenderConn: RBXScriptConnection? = nil
+            local CloseBtnRef = nil
+            local dragEndConn = nil
+            local dragRenderConn = nil
+            local DEFAULT_STATUS_COLOR = Color3.fromRGB(200, 200, 200)
+            local lastStatusText = nil
+            local lastStatusColor = nil
+            local lastRejoinText = nil
+            local lastRejoinColor = nil
 
-            function Gui.BindClick(guiElement: GuiButton, callback: () -> ())
+            function Gui.BindClick(guiElement, callback)
                 local lastFire = 0
 
                 local function fire()
@@ -4240,7 +4409,7 @@ do
                 State.RegisterConnection(guiElement.MouseButton1Click:Connect(fire))
             end
 
-            local function GetSafeGuiParent(): Instance
+            local function GetSafeGuiParent()
                 local success, result = pcall(function()
                     return gethui()
                 end)
@@ -4317,7 +4486,7 @@ do
                 TitleLabel.TextSize = 14
                 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 
-                local function GetScreenAutoOptimalScale(): number
+                local function GetScreenAutoOptimalScale()
                     local cam = Workspace.CurrentCamera
                     local viewport = cam and cam.ViewportSize or Vector2.new(1920, 1080)
                     local height = viewport.Y
@@ -4363,7 +4532,7 @@ do
                 local scaleIndex = SETTINGS.ScaleIndex or 1
                 local initialScaleStep = scaleSteps[scaleIndex] or scaleSteps[1]
 
-                local function ApplyCurrentScale(recenter: boolean?)
+                local function ApplyCurrentScale(recenter)
                     local current = scaleSteps[scaleIndex] or scaleSteps[1]
 
                     if current.isAuto then
@@ -4450,9 +4619,9 @@ do
                 end))
 
                 local dragging = false
-                local dragInput: InputObject? = nil
-                local dragStart: Vector3? = nil
-                local startPos: UDim2? = nil
+                local dragInput = nil
+                local dragStart = nil
+                local startPos = nil
 
                 local function stopDragging()
                     dragging = false
@@ -4572,14 +4741,21 @@ do
                 RejoinCountdownLabel.TextSize = 11
                 RejoinCountdownLabel.TextXAlignment = Enum.TextXAlignment.Center
                 RejoinCountdownLabel.TextWrapped = true
-                Rejoin.OnCountdownUpdate = function(
-                    text: string,
-                    color: Color3
-                )
-                    if RejoinCountdownLabel then
-                        RejoinCountdownLabel.Text = text
-                        RejoinCountdownLabel.TextColor3 = color
+                Rejoin.IsCountdownVisible = function()
+                    return RejoinPanel.Visible
+                end
+                Rejoin.OnCountdownUpdate = function(text, color)
+                    if not RejoinPanel.Visible or not RejoinCountdownLabel then
+                        return
                     end
+                    if text == lastRejoinText and color == lastRejoinColor then
+                        return
+                    end
+
+                    lastRejoinText = text
+                    lastRejoinColor = color
+                    RejoinCountdownLabel.Text = text
+                    RejoinCountdownLabel.TextColor3 = color
                 end
 
                 local BtnRejoinToggle = Instance.new('TextButton', RejoinPanel)
@@ -4707,11 +4883,7 @@ do
                 TopMenuLayout.SortOrder = Enum.SortOrder.LayoutOrder
                 TopMenuLayout.Padding = UDim.new(0, 5)
 
-                local function CreateTopButton(
-                    text: string,
-                    color: Color3,
-                    parent: Instance
-                ): TextButton
+                local function CreateTopButton(text, color, parent)
                     local btn = Instance.new('TextButton', parent)
 
                     btn.Size = UDim2.new(0.333, -4, 1, 0)
@@ -4731,7 +4903,7 @@ do
                 local BtnFarm = CreateTopButton(SETTINGS.AutoFarmEnabled and '\u{424}\u{410}\u{420}\u{41c}: ON' or '\u{424}\u{410}\u{420}\u{41c}: OFF', SETTINGS.AutoFarmEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50), TopMenu)
                 local BtnVote = CreateTopButton(SETTINGS.AutoVoteEnabled and '\u{413}\u{41e}\u{41b}\u{41e}\u{421}: ON' or '\u{413}\u{41e}\u{41b}\u{41e}\u{421}: OFF', SETTINGS.AutoVoteEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50), TopMenu)
 
-                local function getStatsDisplayText(): string
+                local function getStatsDisplayText()
                     local timeElapsed = (StatsData.StartTime > 0) and (os.clock() - StatsData.StartTime) or 0
                     local h = math.floor(timeElapsed / 3600)
                     local m = math.floor((timeElapsed % 3600) / 60)
@@ -4763,7 +4935,7 @@ do
                 StatsText.TextXAlignment = Enum.TextXAlignment.Left
                 StatsText.TextYAlignment = Enum.TextYAlignment.Top
                 State.updateStatsDisplay = function()
-                    if StatsText then
+                    if StatsText and StatsPanel.Visible then
                         StatsText.Text = getStatsDisplayText()
                     end
                 end
@@ -4780,13 +4952,13 @@ do
                 SettingsLayout.Padding = UDim.new(0, 5)
 
                 local function CreateControlRow(
-                    parent: Instance,
-                    labelText: string,
-                    defaultVal: number,
-                    minVal: number,
-                    maxVal: number,
-                    step: number,
-                    callback: (number) -> ()
+                    parent,
+                    labelText,
+                    defaultVal,
+                    minVal,
+                    maxVal,
+                    step,
+                    callback
                 )
                     local Row = Instance.new('Frame', parent)
 
@@ -5012,13 +5184,21 @@ do
                 StatusLabel.Font = Enum.Font.Gotham
                 StatusLabel.TextSize = 12
                 StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-                State.UpdateStatus = function(text: string, color: Color3?)
+                State.UpdateStatus = function(text, color)
                     if State.IsTerminated then
                         return
                     end
 
+                    local targetColor = color or DEFAULT_STATUS_COLOR
+
+                    if text == lastStatusText and targetColor == lastStatusColor then
+                        return
+                    end
+
+                    lastStatusText = text
+                    lastStatusColor = targetColor
                     StatusLabel.Text = '> ' .. text
-                    StatusLabel.TextColor3 = color or Color3.fromRGB(200, 200, 200)
+                    StatusLabel.TextColor3 = targetColor
                 end
 
                 local function UpdateGuiSizes()
@@ -5169,6 +5349,10 @@ do
                     BtnStats.BackgroundColor3 = StatsPanel.Visible and Color3.fromRGB(45, 125, 245) or Color3.fromRGB(60, 60, 70)
 
                     UpdateGuiSizes()
+
+                    if StatsPanel.Visible then
+                        State.updateStatsDisplay()
+                    end
                 end)
                 Gui.BindClick(BtnFarm, function()
                     SETTINGS.AutoFarmEnabled = not SETTINGS.AutoFarmEnabled
@@ -5210,7 +5394,7 @@ do
                 end)
                 task.spawn(function()
                     while not State.IsTerminated and task.wait(1) do
-                        if SETTINGS.AutoFarmEnabled and StatsData.StartTime > 0 then
+                        if StatsPanel.Visible and SETTINGS.AutoFarmEnabled and StatsData.StartTime > 0 then
                             State.updateStatsDisplay()
                         end
                     end
@@ -5218,6 +5402,10 @@ do
                 Gui.BindClick(TPBtn, function()
                     RejoinPanel.Visible = not RejoinPanel.Visible
                     TPBtn.BackgroundColor3 = RejoinPanel.Visible and Color3.fromRGB(45, 125, 245) or Color3.fromRGB(50, 50, 65)
+
+                    if RejoinPanel.Visible then
+                        Rejoin.RefreshCountdownDisplay()
+                    end
                 end)
                 Gui.BindClick(BtnRejoinToggle, function()
                     SETTINGS.AutoRejoinEnabled = not SETTINGS.AutoRejoinEnabled
@@ -5235,6 +5423,8 @@ do
 
                         State.UpdateStatus('\u{422}\u{430}\u{439}\u{43c}\u{435}\u{440} \u{43f}\u{435}\u{440}\u{435}\u{437}\u{430}\u{445}\u{43e}\u{434}\u{430} \u{43e}\u{442}\u{43a}\u{43b}\u{44e}\u{447}\u{435}\u{43d} (\u{440}\u{435}\u{43a}\u{43e}\u{43d}\u{43d}\u{435}\u{43a}\u{442} \u{43f}\u{440}\u{438} \u{43e}\u{448}\u{438}\u{431}\u{43a}\u{430}\u{445} \u{430}\u{43a}\u{442}\u{438}\u{432}\u{435}\u{43d} \u{432}\u{441}\u{435}\u{433}\u{434}\u{430})', Color3.fromRGB(200, 200, 200))
                     end
+
+                    Rejoin.RefreshCountdownDisplay()
                 end)
                 Gui.BindClick(BtnServerMode, function()
                     if SETTINGS.RejoinServerMode == 'Same' then
@@ -5322,6 +5512,10 @@ do
                     end
 
                     CloseBtnRef = nil
+                    lastStatusText = nil
+                    lastStatusColor = nil
+                    lastRejoinText = nil
+                    lastRejoinColor = nil
 
                     if State.ScreenGui and State.ScreenGui.Parent then
                         State.ScreenGui:Destroy()
@@ -5349,7 +5543,7 @@ do
                     State.UpdateStatus('\u{421}\u{43e}\u{437}\u{434}\u{430}\u{43d} \u{43f}\u{440}\u{43e}\u{444}\u{438}\u{43b}\u{44c} (' .. profilePath .. ')', Color3.fromRGB(150, 220, 255))
                 end
             end
-            function Gui.BindCloseButton(terminateFn: () -> ())
+            function Gui.BindCloseButton(terminateFn)
                 if CloseBtnRef then
                     Gui.BindClick(CloseBtnRef, terminateFn)
                 end
@@ -5358,7 +5552,7 @@ do
             return Gui
         end
 
-        function __DARKLUA_BUNDLE_MODULES.j(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.j()
             local v = __DARKLUA_BUNDLE_MODULES.cache.j
 
             if not v then
@@ -5386,13 +5580,14 @@ do
             local rt = State.rt
             local AutoFarm = {}
             local TWIN_AFK_TIMEOUT = 6.5
-            local twinMotion: {[string]: {anchorX: number, anchorY: number, anchorZ: number, stationarySince: number}} = {}
-            local activeTwinPosX: {number} = {}
-            local activeTwinPosY: {number} = {}
-            local activeTwinPosZ: {number} = {}
-            local activeTwinVelX: {number} = {}
-            local activeTwinVelZ: {number} = {}
-            local activeAllyIds: {number} = {}
+            local cachedTouchFn = firetouchtransmitter or firetouchinterest or (syn and syn.firetouchinterest)
+            local twinMotion = {}
+            local activeTwinPosX = {}
+            local activeTwinPosY = {}
+            local activeTwinPosZ = {}
+            local activeTwinVelX = {}
+            local activeTwinVelZ = {}
+            local activeAllyIds = {}
 
             local function ClearTwinStateBuffers()
                 table.clear(twinMotion)
@@ -5435,10 +5630,10 @@ do
             local function IsBagFull()
                 return State.BagIsFull
             end
-            local function isCoinTouched(coin: Instance)
+            local function isCoinTouched(coin)
                 return rt.touchedCoins[coin] ~= nil
             end
-            local function markCoinAsPending(coin: Instance)
+            local function markCoinAsPending(coin)
                 if not rt then
                     return
                 end
@@ -5478,7 +5673,7 @@ do
                     end
                 end)
 
-                local function checkAndAdd(node: Instance)
+                local function checkAndAdd(node)
                     if node:IsA('TouchTransmitter') and node.Parent and node.Parent:IsA('BasePart') then
                         rt.cachedCoins[node.Parent] = true
                     end
@@ -5517,18 +5712,18 @@ do
                 end)
             end
 
-            local function CountAliveEnemies(): number
+            local function CountAliveEnemies()
                 local count = 0
 
                 for _, plr in ipairs(Players:GetPlayers())do
-                    if plr ~= LocalPlayer and not Network.IsTwinPlayer(plr, plr.Name) and Network.IsPlayerActuallyAlive(plr) then
+                    if plr ~= LocalPlayer and not Network.IsTwinPlayer(plr) and Network.IsPlayerActuallyAlive(plr) then
                         count = count + 1
                     end
                 end
 
                 return count
             end
-            local function RefreshTwinState(hasCoinsOnMap: boolean): (number,number,number,number,boolean)
+            local function RefreshTwinState(hasCoinsOnMap)
                 table.clear(activeAllyIds)
 
                 if not SETTINGS.TwinAvoidEnabled or not Network.HasTwinsConfigured() then
@@ -5542,7 +5737,7 @@ do
                 local nowClock = os.clock()
 
                 for _, plr in ipairs(Players:GetPlayers())do
-                    if plr ~= LocalPlayer and Network.IsTwinPlayer(plr, plr.Name) and Network.IsPlayerActuallyAlive(plr) then
+                    if plr ~= LocalPlayer and Network.IsTwinPlayer(plr) and Network.IsPlayerActuallyAlive(plr) then
                         local tChar = plr.Character
                         local tHrp = tChar and (tChar.PrimaryPart or tChar:FindFirstChild('HumanoidRootPart') or tChar:FindFirstChildWhichIsA('BasePart'))
 
@@ -5620,7 +5815,7 @@ do
 
                 return mySlot, totalSlots, activeCount, doneCount, isHighestDoneUserId
             end
-            local function GetQuantile(sorted: {number}, t: number): number
+            local function GetQuantile(sorted, t)
                 local count = #sorted
 
                 if count == 0 then
@@ -5641,12 +5836,12 @@ do
                 return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo)
             end
             local function CanBorrowOtherSectorCoin(
-                cx: number,
-                cy: number,
-                cz: number,
-                myDistSq: number,
-                activeTwinCount: number
-            ): boolean
+                cx,
+                cy,
+                cz,
+                myDistSq,
+                activeTwinCount
+            )
                 for i = 1, activeTwinCount do
                     local tdx = cx - activeTwinPosX[i]
                     local tdy = cy - activeTwinPosY[i]
@@ -5677,7 +5872,7 @@ do
                 return true
             end
 
-            function AutoFarm.GetNearestCoin(isFirstCoin: boolean?): (Instance?,boolean)
+            function AutoFarm.GetNearestCoin(isFirstCoin)
                 local char = rt:Character()
 
                 if not char or not char.PrimaryPart then
@@ -5704,15 +5899,15 @@ do
                     end
                 end
 
-                local bestOwnCoin: Instance? = nil
+                local bestOwnCoin = nil
                 local bestOwnScore = math.huge
-                local bestBorrowCoin: Instance? = nil
+                local bestBorrowCoin = nil
                 local bestBorrowDistSq = math.huge
                 local otherCoinCount = 0
 
                 for coin, _ in pairs(rt.cachedCoins)do
                     if coin and coin.Parent and not isCoinTouched(coin) and coin:FindFirstChildWhichIsA('TouchTransmitter') then
-                        local coinPos = (coin::BasePart).Position
+                        local coinPos = (coin).Position
                         local cx, cy, cz = coinPos.X, coinPos.Y, coinPos.Z
                         local dx, dy, dz = cx - myX, cy - myY, cz - myZ
                         local myDistSq = dx * dx + dy * dy + dz * dz
@@ -5724,7 +5919,7 @@ do
                             end
                         elseif sector then
                             local proj = (cx - sector.centerX) * sector.axisX + (cz - sector.centerZ) * sector.axisZ
-                            local inMySector: boolean
+                            local inMySector
 
                             if mySlot == 1 then
                                 inMySector = (proj <= maxProj)
@@ -5793,12 +5988,12 @@ do
             end
 
             local function moveToPositionPhysically(
-                targetPosition: Vector3,
-                targetCoin: Instance,
-                bv: BodyVelocity,
-                bg: BodyGyro,
-                isBorrowed: boolean?
-            ): (boolean,boolean)
+                targetPosition,
+                targetCoin,
+                bv,
+                bg,
+                isBorrowed
+            )
                 local char = rt:Character()
 
                 if not char or not char.PrimaryPart then
@@ -5817,7 +6012,7 @@ do
                 end
 
                 local coinRemoved = false
-                local cRemoved: RBXScriptConnection? = nil
+                local cRemoved = nil
 
                 if targetCoin and targetCoin.Parent then
                     cRemoved = targetCoin.ChildRemoved:Connect(function(child)
@@ -5829,6 +6024,7 @@ do
 
                 local flyStart = os.clock()
                 local lastHijackCheck = 0
+                local hum = char:FindFirstChildOfClass('Humanoid')
 
                 while not State.IsTerminated and SETTINGS.AutoFarmEnabled and char and char.PrimaryPart and State.CurrentState == State.Action do
                     local now = os.clock()
@@ -5836,9 +6032,6 @@ do
                     if now - flyStart > 6 then
                         break
                     end
-
-                    local hum = char:FindFirstChildOfClass('Humanoid')
-
                     if hum and hum.Health <= 0 then
                         break
                     end
@@ -5854,13 +6047,14 @@ do
                     end
 
                     local currentPos = hrp.Position
-                    local distance = (finalPosition - currentPos).Magnitude
+                    local delta = finalPosition - currentPos
+                    local distance = delta.Magnitude
 
                     if isBorrowed and distance > 12 and (now - lastHijackCheck) >= 0.2 then
                         lastHijackCheck = now
 
                         for _, plr in ipairs(Players:GetPlayers())do
-                            if plr ~= LocalPlayer and Network.IsTwinPlayer(plr, plr.Name) and Network.IsPlayerActuallyAlive(plr) then
+                            if plr ~= LocalPlayer and Network.IsTwinPlayer(plr) and Network.IsPlayerActuallyAlive(plr) then
                                 local tChar = plr.Character
                                 local tHrp = tChar and (tChar.PrimaryPart or tChar:FindFirstChild('HumanoidRootPart') or tChar:FindFirstChildWhichIsA('BasePart'))
 
@@ -5875,7 +6069,7 @@ do
                         end
                     end
                     if distance < 2 then
-                        local touchFn = firetouchtransmitter or firetouchinterest or (syn and syn.firetouchinterest)
+                        local touchFn = cachedTouchFn or firetouchtransmitter or firetouchinterest or (syn and syn.firetouchinterest)
                         local touchPart = char:FindFirstChild('Head') or hrp
 
                         if touchFn and targetCoin and targetCoin.Parent then
@@ -5906,9 +6100,7 @@ do
                         return true, false
                     end
 
-                    local direction = (finalPosition - currentPos).Unit
-
-                    bv.Velocity = direction * SETTINGS.Speed
+                    bv.Velocity = (delta / distance) * SETTINGS.Speed
 
                     RunService.Heartbeat:Wait()
                 end
@@ -5934,7 +6126,7 @@ do
                 end
 
                 local char = rt:Character()
-                local hrp = char and (char.PrimaryPart or char:FindFirstChild('HumanoidRootPart')::BasePart?)
+                local hrp = char and (char.PrimaryPart or (char:FindFirstChild('HumanoidRootPart')))
                 local hum = char and char:FindFirstChildOfClass('Humanoid')
 
                 if not char or not hrp then
@@ -5967,7 +6159,8 @@ do
                 bg.Parent = hrp
 
                 local isFirstCoin = true
-                local coinRetries: {[Instance]: number} = {}
+                local lastEmptyRescan = 0
+                local coinRetries = {}
 
                 while not State.IsTerminated and State.CurrentState == State.Action and SETTINGS.AutoFarmEnabled and not State.BagIsFull and Network.CheckIfPlayerWasInARound() do
                     char = rt:Character()
@@ -5981,7 +6174,7 @@ do
                     local targetCoin, isBorrowed = AutoFarm.GetNearestCoin(isFirstCoin)
 
                     if targetCoin then
-                        local targetBasePart = targetCoin::BasePart
+                        local targetBasePart = targetCoin
 
                         if isFirstCoin then
                             isFirstCoin = false
@@ -6046,7 +6239,9 @@ do
                             end
                         end
                     else
-                        if not rt.coinContainer then
+                        if not rt.coinContainer or not rt.coinContainer.Parent then
+                            rt.coinContainer = nil
+
                             local currentMap = MapTracker.Map()
 
                             if currentMap then
@@ -6056,10 +6251,26 @@ do
                                     rt.coinContainer = foundCc
 
                                     AutoFarm.PopulateCoins()
+
+                                    lastEmptyRescan = os.clock()
                                 end
                             end
-                        elseif next(rt.cachedCoins) == nil then
+                        elseif not rt.Added or not rt.Added.Connected then
                             AutoFarm.PopulateCoins()
+
+                            lastEmptyRescan = os.clock()
+                        elseif next(rt.cachedCoins) == nil then
+                            local nowClock = os.clock()
+
+                            if nowClock - lastEmptyRescan >= 2.5 then
+                                lastEmptyRescan = nowClock
+
+                                for _, desc in ipairs(rt.coinContainer:GetDescendants())do
+                                    if desc:IsA('TouchTransmitter') and desc.Parent and desc.Parent:IsA('BasePart') and not isCoinTouched(desc.Parent) then
+                                        rt.cachedCoins[desc.Parent] = true
+                                    end
+                                end
+                            end
                         end
 
                         State.UpdateStatus('\u{424}\u{430}\u{440}\u{43c}: \u{421}\u{435}\u{439}\u{444}-\u{437}\u{43e}\u{43d}\u{430} (\u{43e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{43f}\u{43e}\u{44f}\u{432}\u{43b}\u{435}\u{43d}\u{438}\u{44f} \u{43c}\u{43e}\u{43d}\u{435}\u{442})...', Color3.fromRGB(130, 200, 255))
@@ -6086,11 +6297,7 @@ do
 
                 AutoFarm.AutoFarmCleanUp()
             end
-            local function parkAtDoneAltitude(
-                char: Model,
-                hrp: BasePart,
-                hum: Humanoid
-            )
+            local function parkAtDoneAltitude(char, hrp, hum)
                 State.safeNoclipUntil = os.clock() + 2
 
                 if #rt.cachedBodyParts == 0 then
@@ -6109,14 +6316,14 @@ do
 
                 hum.PlatformStand = true
 
-                local hoverV = (hrp:FindFirstChild('FarmVelocity') or Instance.new('BodyVelocity'))::BodyVelocity
+                local hoverV = (hrp:FindFirstChild('FarmVelocity') or Instance.new('BodyVelocity'))
 
                 hoverV.Name = 'FarmVelocity'
                 hoverV.Velocity = Vector3.zero
                 hoverV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
                 hoverV.Parent = hrp
 
-                local hoverG = (hrp:FindFirstChild('FarmGyro') or Instance.new('BodyGyro'))::BodyGyro
+                local hoverG = (hrp:FindFirstChild('FarmGyro') or Instance.new('BodyGyro'))
 
                 hoverG.Name = 'FarmGyro'
                 hoverG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
@@ -6144,9 +6351,9 @@ do
                     return
                 end
 
-                local function maintainHoverUntilRoundEnd(parkAtDone: boolean?)
+                local function maintainHoverUntilRoundEnd(parkAtDone)
                     local char = rt:Character()
-                    local hrp = char and (char.PrimaryPart or char:FindFirstChild('HumanoidRootPart')::BasePart?)
+                    local hrp = char and (char.PrimaryPart or (char:FindFirstChild('HumanoidRootPart')))
                     local hum = char and char:FindFirstChildOfClass('Humanoid')
 
                     if not char or not hrp or not hum then
@@ -6157,14 +6364,14 @@ do
                     else
                         hum.PlatformStand = true
 
-                        local hoverV = (hrp:FindFirstChild('FarmVelocity') or Instance.new('BodyVelocity'))::BodyVelocity
+                        local hoverV = (hrp:FindFirstChild('FarmVelocity') or Instance.new('BodyVelocity'))
 
                         hoverV.Name = 'FarmVelocity'
                         hoverV.Velocity = Vector3.zero
                         hoverV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
                         hoverV.Parent = hrp
 
-                        local hoverG = (hrp:FindFirstChild('FarmGyro') or Instance.new('BodyGyro'))::BodyGyro
+                        local hoverG = (hrp:FindFirstChild('FarmGyro') or Instance.new('BodyGyro'))
 
                         hoverG.Name = 'FarmGyro'
                         hoverG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
@@ -6223,7 +6430,7 @@ do
 
                         if isTwinMode then
                             local char = rt:Character()
-                            local hrp = char and (char.PrimaryPart or char:FindFirstChild('HumanoidRootPart')::BasePart?)
+                            local hrp = char and (char.PrimaryPart or (char:FindFirstChild('HumanoidRootPart')))
                             local hum = char and char:FindFirstChildOfClass('Humanoid')
 
                             if char and hrp and hum and hum.Health > 0 then
@@ -6292,7 +6499,7 @@ do
                         local char = rt:Character()
 
                         if char then
-                            local hum = char:FindFirstChild('Humanoid')::Humanoid?
+                            local hum = (char:FindFirstChild('Humanoid'))
 
                             if hum then
                                 hum.Health = 0
@@ -6374,7 +6581,7 @@ do
             end
 
             function AutoFarm.Init()
-                State.OnCoinContainerReady = function(_container: Instance)
+                State.OnCoinContainerReady = function(_container)
                     AutoFarm.PopulateCoins()
                 end
                 State.OnMapCleanup = AutoFarm.AutoFarmCleanUp
@@ -6383,8 +6590,8 @@ do
                     if State.IsTerminated then
                         return
                     end
-                    if State.isVotingNoclip or (SETTINGS.AutoFarmEnabled and State.CurrentState == State.Action) or os.clock() < State.safeNoclipUntil then
-                        if #rt.cachedBodyParts == 0 then
+                    if State.isVotingNoclip or (SETTINGS.AutoFarmEnabled and State.CurrentState == State.Action) or (State.safeNoclipUntil > 0 and os.clock() < State.safeNoclipUntil) then
+                        if #rt.cachedBodyParts == 0 and LocalPlayer.Character then
                             State.UpdateBodyPartsCache()
                         end
 
@@ -6449,7 +6656,7 @@ do
             return AutoFarm
         end
 
-        function __DARKLUA_BUNDLE_MODULES.k(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.k()
             local v = __DARKLUA_BUNDLE_MODULES.cache.k
 
             if not v then
@@ -6472,9 +6679,202 @@ do
             local SETTINGS = State.SETTINGS
             local rt = State.rt
             local AutoVote = {}
-            local LastVoteSession = ''
+            local cachedVotePadsFolder = nil
+            local cacheComplete = false
+            local cachedPads = {}
 
-            function AutoVote.GetMapPriority(mapName: string): (number,boolean)
+            local function ClearVotePadsCache()
+                cachedVotePadsFolder = nil
+                cacheComplete = false
+
+                table.clear(cachedPads)
+            end
+            local function ComputePadCFrame(padPart)
+                local halfHeight = (padPart.Size.Y > 1) and (padPart.Size.Y * 0.5) or 2.5
+                local targetPos = padPart.Position - Vector3.new(0, halfHeight - 3, 0)
+                local padLook = padPart.CFrame.LookVector
+                local flatLook = Vector3.new(padLook.X, 0, padLook.Z)
+                local baseCFrame = (flatLook.Magnitude > 0.01) and CFrame.new(targetPos, targetPos + flatLook) or CFrame.new(targetPos)
+
+                return baseCFrame * CFrame.Angles(math.rad(-90), 0, 0)
+            end
+            local function IsVotePadsCacheValid(votePadsFolder)
+                if cachedVotePadsFolder ~= votePadsFolder or #cachedPads < 2 then
+                    return false
+                end
+
+                for i = 1, #cachedPads do
+                    local entry = cachedPads[i]
+
+                    if not entry.pad.Parent or not entry.padPart.Parent or not entry.voteInfoGui.Parent then
+                        return false
+                    end
+                    if not entry.voteInfoGui:IsDescendantOf(entry.pad) then
+                        return false
+                    end
+                    if entry.mapNameLabel and not entry.mapNameLabel:IsDescendantOf(entry.voteInfoGui) then
+                        return false
+                    end
+                end
+
+                return true
+            end
+            local function EnsureVotePadsCache()
+                local lobby = Workspace:FindFirstChild('Lobby')
+                local votePadsFolder = lobby and lobby:FindFirstChild('VotePads')
+
+                if not votePadsFolder then
+                    if cachedVotePadsFolder ~= nil or #cachedPads > 0 then
+                        ClearVotePadsCache()
+                    end
+
+                    return false
+                end
+                if cacheComplete and IsVotePadsCacheValid(votePadsFolder) then
+                    return true
+                end
+
+                table.clear(cachedPads)
+
+                cachedVotePadsFolder = votePadsFolder
+
+                local candidatePads = 0
+
+                for _, pad in ipairs(votePadsFolder:GetChildren())do
+                    if pad:IsA('BasePart') or pad:IsA('Model') then
+                        candidatePads = candidatePads + 1
+
+                        local voteInfoGui = pad:FindFirstChild('VoteInfoGui', true)
+
+                        if voteInfoGui then
+                            local padPart = nil
+
+                            if pad:IsA('BasePart') and pad.Name == 'Pad' then
+                                padPart = pad
+                            elseif pad:IsA('Model') then
+                                padPart = (pad:FindFirstChild('Pad') or pad:FindFirstChild('Pad', true) or pad.PrimaryPart or pad:FindFirstChildWhichIsA('BasePart'))
+                            elseif pad:IsA('BasePart') then
+                                padPart = pad
+                            end
+                            if padPart then
+                                local textLabels = {}
+                                local mapNameLabel = nil
+
+                                for _, desc in ipairs(voteInfoGui:GetDescendants())do
+                                    if desc:IsA('TextLabel') then
+                                        table.insert(textLabels, desc)
+
+                                        if desc.Name == 'MapName' and not mapNameLabel then
+                                            mapNameLabel = desc
+                                        end
+                                    end
+                                end
+
+                                local isLayerCollector = voteInfoGui:IsA('SurfaceGui') or voteInfoGui:IsA('BillboardGui') or voteInfoGui:IsA('ScreenGui')
+
+                                table.insert(cachedPads, {
+                                    pad = pad,
+                                    padPart = padPart,
+                                    voteInfoGui = voteInfoGui,
+                                    isLayerCollector = isLayerCollector,
+                                    mapNameLabel = mapNameLabel,
+                                    textLabels = textLabels,
+                                    tpCFrame = ComputePadCFrame(padPart),
+                                })
+                            end
+                        end
+                    end
+                end
+
+                cacheComplete = (#cachedPads >= 2) and (#cachedPads >= candidatePads)
+
+                return #cachedPads >= 2
+            end
+            local function IsLabelVisibleInGui(label, rootGui)
+                if not label.Parent or not label.Visible or label.TextTransparency >= 1 then
+                    return false
+                end
+
+                local parent = label.Parent
+
+                while parent and parent ~= rootGui do
+                    if parent:IsA('GuiObject') then
+                        if not (parent).Visible then
+                            return false
+                        end
+                        if parent:IsA('CanvasGroup') and (parent).GroupTransparency >= 1 then
+                            return false
+                        end
+                    end
+
+                    parent = parent.Parent
+                end
+
+                return true
+            end
+            local function AreVotePadsVisible()
+                if not EnsureVotePadsCache() then
+                    return false
+                end
+
+                local visibleCount = 0
+
+                for i = 1, #cachedPads do
+                    local entry = cachedPads[i]
+                    local gui = entry.voteInfoGui
+
+                    if entry.isLayerCollector and not (gui).Enabled then
+                        continue
+                    end
+
+                    local hasVisibleLabel = false
+                    local mapLbl = entry.mapNameLabel
+
+                    if mapLbl then
+                        hasVisibleLabel = IsLabelVisibleInGui(mapLbl, gui)
+                    else
+                        local labels = entry.textLabels
+
+                        for j = 1, #labels do
+                            if IsLabelVisibleInGui(labels[j], gui) then
+                                hasVisibleLabel = true
+
+                                break
+                            end
+                        end
+                    end
+                    if hasVisibleLabel then
+                        visibleCount = visibleCount + 1
+
+                        if visibleCount >= 2 then
+                            return true
+                        end
+                    end
+                end
+
+                return false
+            end
+            local function WaitForNewCharacter(prevChar, timeoutSec)
+                local start = os.clock()
+
+                while not State.IsTerminated and SETTINGS.AutoVoteEnabled and not MapTracker.CheckIfGameInProgress() and (os.clock() - start < timeoutSec) do
+                    local char = LocalPlayer.Character
+
+                    if char and char ~= prevChar then
+                        local hum = char:FindFirstChildOfClass('Humanoid')
+
+                        if hum and hum.Health > 0 then
+                            return char
+                        end
+                    end
+
+                    task.wait(0.05)
+                end
+
+                return nil
+            end
+
+            function AutoVote.GetMapPriority(mapName)
                 local key = Config.NormalizeMapKey(mapName)
                 local cachedArea = Config.MapSizesCache[key]
 
@@ -6484,87 +6884,49 @@ do
 
                 return cachedArea, true
             end
-            function AutoVote.ScanVotePads(): ({[string]: CFrame},string)
-                local currentMaps: {[string]: CFrame} = {}
-                local lobby = Workspace:FindFirstChild('Lobby')
-                local votePadsFolder = lobby and lobby:FindFirstChild('VotePads')
+            function AutoVote.ScanVotePads()
+                local currentMaps = {}
 
-                if not votePadsFolder then
+                if not EnsureVotePadsCache() then
                     return currentMaps, ''
                 end
 
                 local allNames = {}
 
-                for _, pad in ipairs(votePadsFolder:GetChildren())do
-                    if pad:IsA('BasePart') or pad:IsA('Model') then
-                        local voteInfoGui = pad:FindFirstChild('VoteInfoGui', true)
+                for i = 1, #cachedPads do
+                    local entry = cachedPads[i]
+                    local voteInfoGui = entry.voteInfoGui
 
-                        if voteInfoGui then
-                            if (voteInfoGui:IsA('SurfaceGui') or voteInfoGui:IsA('BillboardGui') or voteInfoGui:IsA('ScreenGui')) and not (voteInfoGui::any).Enabled then
-                                continue
-                            end
+                    if entry.isLayerCollector and not (voteInfoGui).Enabled then
+                        continue
+                    end
 
-                            local mapName: string? = nil
+                    local mapName = nil
+                    local labels = entry.textLabels
 
-                            for _, desc in ipairs(voteInfoGui:GetDescendants())do
-                                if desc:IsA('TextLabel') and desc.Visible and desc.TextTransparency < 1 then
-                                    local isParentVisible = true
-                                    local parent = desc.Parent
+                    for j = 1, #labels do
+                        local desc = labels[j]
 
-                                    while parent and parent ~= voteInfoGui do
-                                        if parent:IsA('GuiObject') then
-                                            if not parent.Visible then
-                                                isParentVisible = false
+                        if IsLabelVisibleInGui(desc, voteInfoGui) then
+                            local cleanText = string.gsub(desc.Text, '^%s*(.-)%s*$', '%1')
+                            local lower = string.lower(cleanText)
 
-                                                break
-                                            end
-                                            if parent:IsA('CanvasGroup') and (parent::CanvasGroup).GroupTransparency >= 1 then
-                                                isParentVisible = false
+                            if cleanText ~= '' and lower ~= 'label' and not string.find(lower, 'votes') then
+                                if desc == entry.mapNameLabel or not mapName then
+                                    mapName = cleanText
 
-                                                break
-                                            end
-                                        end
-
-                                        parent = parent.Parent
+                                    if desc == entry.mapNameLabel then
+                                        break
                                     end
-
-                                    if isParentVisible then
-                                        local cleanText = string.gsub(desc.Text, '^%s*(.-)%s*$', '%1')
-                                        local lower = string.lower(cleanText)
-
-                                        if cleanText ~= '' and lower ~= 'label' and not string.find(lower, 'votes') then
-                                            if desc.Name == 'MapName' or not mapName then
-                                                mapName = cleanText
-                                            end
-                                        end
-                                    end
-                                end
-                            end
-
-                            if mapName and mapName ~= '' then
-                                table.insert(allNames, mapName)
-
-                                local padPart: BasePart? = nil
-
-                                if pad:IsA('BasePart') and pad.Name == 'Pad' then
-                                    padPart = pad
-                                elseif pad:IsA('Model') then
-                                    padPart = (pad:FindFirstChild('Pad') or pad:FindFirstChild('Pad', true) or pad.PrimaryPart or pad:FindFirstChildWhichIsA('BasePart'))::BasePart?
-                                elseif pad:IsA('BasePart') then
-                                    padPart = pad
-                                end
-                                if padPart then
-                                    local halfHeight = (padPart.Size.Y > 1) and (padPart.Size.Y * 0.5) or 2.5
-                                    local targetPos = padPart.Position - Vector3.new(0, halfHeight - 3, 0)
-                                    local padLook = padPart.CFrame.LookVector
-                                    local flatLook = Vector3.new(padLook.X, 0, padLook.Z)
-                                    local baseCFrame = (flatLook.Magnitude > 0.01) and CFrame.new(targetPos, targetPos + flatLook) or CFrame.new(targetPos)
-
-                                    currentMaps[mapName] = baseCFrame * CFrame.Angles(math.rad(
--90), 0, 0)
                                 end
                             end
                         end
+                    end
+
+                    if mapName and mapName ~= '' then
+                        table.insert(allNames, mapName)
+
+                        currentMaps[mapName] = entry.tpCFrame
                     end
                 end
 
@@ -6575,27 +6937,54 @@ do
                 return currentMaps, sessionStr
             end
             function AutoVote.Init()
+                State.RegisterCleanup(ClearVotePadsCache)
                 task.spawn(function()
-                    while not State.IsTerminated and task.wait(0.5) do
+                    local wasVisible = false
+
+                    while not State.IsTerminated do
                         if not SETTINGS.AutoVoteEnabled then
+                            wasVisible = false
+
+                            task.wait(0.5)
+
                             continue
                         end
                         if MapTracker.CheckIfGameInProgress() then
+                            State.HasVoted = false
+                            wasVisible = false
+
+                            task.wait(1)
+
                             continue
                         end
-
-                        local availableMaps, currentSession = AutoVote.ScanVotePads()
-
-                        if currentSession ~= '' and currentSession ~= LastVoteSession then
-                            LastVoteSession = currentSession
+                        if not AreVotePadsVisible() then
                             State.HasVoted = false
+                            wasVisible = false
 
-                            State.UpdateStatus('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: \u{41d}\u{43e}\u{432}\u{43e}\u{435} \u{433}\u{43e}\u{43b}\u{43e}\u{441}\u{43e}\u{432}\u{430}\u{43d}\u{438}\u{435}', Color3.fromRGB(150, 200, 255))
+                            task.wait(0.5)
+
+                            continue
                         end
                         if State.HasVoted then
+                            wasVisible = true
+
+                            task.wait(1)
+
                             continue
                         end
+                        if not wasVisible then
+                            task.wait(0.3)
 
+                            if State.IsTerminated or not SETTINGS.AutoVoteEnabled or MapTracker.CheckIfGameInProgress() or not AreVotePadsVisible() then
+                                wasVisible = false
+
+                                continue
+                            end
+
+                            wasVisible = true
+                        end
+
+                        local availableMaps = AutoVote.ScanVotePads()
                         local mapNames = {}
 
                         for name, _ in pairs(availableMaps)do
@@ -6603,11 +6992,13 @@ do
                         end
 
                         if #mapNames < 2 then
+                            task.wait(0.5)
+
                             continue
                         end
 
-                        local unknownMaps: {{name: string, cframe: CFrame}} = {}
-                        local knownMaps: {{name: string, area: number, cframe: CFrame}} = {}
+                        local unknownMaps = {}
+                        local knownMaps = {}
 
                         for name, tpCFrame in pairs(availableMaps)do
                             local priority, isKnown = AutoVote.GetMapPriority(name)
@@ -6626,8 +7017,8 @@ do
                             end
                         end
 
-                        local bestMap: string? = nil
-                        local bestCFrame: CFrame? = nil
+                        local bestMap = nil
+                        local bestCFrame = nil
                         local voteReason = ''
 
                         if #unknownMaps > 0 then
@@ -6657,7 +7048,7 @@ do
                             State.isVotingNoclip = true
 
                             local currentChar = LocalPlayer.Character
-                            local currentHrp = currentChar and (currentChar:FindFirstChild('HumanoidRootPart') or currentChar.PrimaryPart)::BasePart?
+                            local currentHrp = currentChar and (currentChar:FindFirstChild('HumanoidRootPart') or currentChar.PrimaryPart)
                             local currentHum = currentChar and currentChar:FindFirstChildOfClass('Humanoid')
 
                             while voteCount < maxVotes and not State.IsTerminated and SETTINGS.AutoVoteEnabled do
@@ -6665,9 +7056,16 @@ do
                                     break
                                 end
                                 if not currentChar or not currentHrp or not currentHum or currentHum.Health <= 0 then
-                                    currentChar = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
-                                    currentHrp = (currentChar:WaitForChild('HumanoidRootPart', 5) or currentChar.PrimaryPart)::BasePart?
-                                    currentHum = currentChar:WaitForChild('Humanoid', 5)::Humanoid?
+                                    local prevChar = (currentHum and currentHum.Health <= 0) and currentChar or nil
+
+                                    currentChar = WaitForNewCharacter(prevChar, 10)
+
+                                    if not currentChar then
+                                        break
+                                    end
+
+                                    currentHrp = (currentChar:WaitForChild('HumanoidRootPart', 5) or currentChar.PrimaryPart)
+                                    currentHum = (currentChar:WaitForChild('Humanoid', 5))
                                 end
                                 if not currentHrp or not currentHum then
                                     break
@@ -6732,12 +7130,18 @@ do
                                     break
                                 end
 
-                                currentChar = LocalPlayer.CharacterAdded:Wait()
-                                currentHrp = (currentChar:WaitForChild('HumanoidRootPart', 5) or currentChar.PrimaryPart)::BasePart?
-                                currentHum = currentChar:WaitForChild('Humanoid', 5)::Humanoid?
+                                currentChar = WaitForNewCharacter(currentChar, 10)
+
+                                if not currentChar then
+                                    break
+                                end
+
+                                currentHrp = (currentChar:WaitForChild('HumanoidRootPart', 5) or currentChar.PrimaryPart)
+                                currentHum = (currentChar:WaitForChild('Humanoid', 5))
                             end
 
                             State.HasVoted = true
+                            wasVisible = true
                             State.isVotingNoclip = false
 
                             if currentHrp then
@@ -6762,6 +7166,8 @@ do
 
                             State.UpdateStatus(string.format('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: \u{417}\u{430}\u{432}\u{435}\u{440}\u{448}\u{435}\u{43d}\u{43e} (%d \u{437}\u{430} %s)', voteCount, bestMap), Color3.fromRGB(100, 255, 100))
                         end
+
+                        task.wait(1)
                     end
                 end)
             end
@@ -6769,7 +7175,7 @@ do
             return AutoVote
         end
 
-        function __DARKLUA_BUNDLE_MODULES.l(): typeof(__modImpl())
+        function __DARKLUA_BUNDLE_MODULES.l()
             local v = __DARKLUA_BUNDLE_MODULES.cache.l
 
             if not v then
@@ -6786,9 +7192,9 @@ end
 
 local SCRIPT_GUI_NAME = 'MM2_AIO_Gui'
 local SCRIPT_TAG_NAME = 'MM2_AIO_ACTIVE_MARKER'
-local SharedEnv: {[string]: any} = (typeof(getgenv) == 'function' and getgenv()) or _G
+local SharedEnv = (typeof(getgenv) == 'function' and getgenv()) or _G
 
-local function FindExistingInstance(name: string): Instance?
+local function FindExistingInstance(name)
     local targets = {}
     local okHui, hui = pcall(function()
         return (gethui and gethui())
@@ -6846,7 +7252,7 @@ elseif existingMarker then
     end)
 end
 
-local SessionMarker: Instance? = nil
+local SessionMarker = nil
 
 pcall(function()
     local okHui, hui = pcall(function()
