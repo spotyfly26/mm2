@@ -1549,6 +1549,69 @@ do
                 return false
             end
 
+            local bagCountsByCurrency = {}
+            local bagLimitsByCurrency = {}
+
+            function GameUiTracker.ResetBagState()
+                table.clear(bagCountsByCurrency)
+                table.clear(bagLimitsByCurrency)
+
+                State.BagIsFull = false
+                State.BagCoinCount = 0
+            end
+            function GameUiTracker.OnCoinsStarted(bagsData)
+                GameUiTracker.ResetBagState()
+
+                if typeof(bagsData) ~= 'table' then
+                    return
+                end
+
+                for currencyName, info in pairs(bagsData)do
+                    local cname = tostring(currencyName)
+                    local collected = (typeof(info) == 'table' and typeof(info.CollectedAmount) == 'number') and info.CollectedAmount or 0
+                    local limit = (typeof(info) == 'table' and typeof(info.CollectionLimit) == 'number') and info.CollectionLimit or 0
+
+                    bagCountsByCurrency[cname] = collected
+
+                    if limit > 0 then
+                        bagLimitsByCurrency[cname] = limit
+                    end
+
+                    State.ActiveCurrencyName = cname
+                    State.BagCoinCount = collected
+
+                    if limit > 0 and collected >= limit then
+                        State.BagIsFull = true
+                    end
+                end
+            end
+            function GameUiTracker.OnCoinCollected(
+                currencyName,
+                currentCount,
+                maxLimit
+            )
+                if typeof(currencyName) ~= 'string' or typeof(currentCount) ~= 'number' then
+                    return
+                end
+
+                local prev = bagCountsByCurrency[currencyName] or 0
+
+                if currentCount > prev then
+                    StatsData.CoinsCollected = StatsData.CoinsCollected + (currentCount - prev)
+                    bagCountsByCurrency[currencyName] = currentCount
+                elseif currentCount < prev then
+                    bagCountsByCurrency[currencyName] = currentCount
+                end
+
+                State.BagCoinCount = currentCount
+                State.ActiveCurrencyName = currencyName
+
+                if typeof(maxLimit) == 'number' and maxLimit > 0 then
+                    bagLimitsByCurrency[currencyName] = maxLimit
+                    State.BagIsFull = (currentCount >= maxLimit)
+                end
+            end
+
             local BagConnections = (setmetatable({}, {
                 __mode = 'k',
             }))
@@ -1686,7 +1749,11 @@ do
 
                             local fullLabel = (bagFrame:FindFirstChild('Full'))
                             local fullBagIcon = (bagFrame:FindFirstChild('FullBagIcon'))
-                            local lastCount = tonumber(coinsLabel.Text) or 0
+                            local bagName = bagFrame.Name
+
+                            if bagCountsByCurrency[bagName] == nil then
+                                bagCountsByCurrency[bagName] = tonumber(coinsLabel.Text) or 0
+                            end
 
                             local function checkFull()
                                 if not isBagActuallyVisible(bagFrame, coinsLabel) then
@@ -1694,8 +1761,10 @@ do
                                 end
 
                                 local count = tonumber(coinsLabel.Text) or 0
+                                local isEvent = (bagName ~= 'Coin')
+                                local maxLimit = bagLimitsByCurrency[bagName] or (isEvent and 50 or (rt:IsElite() and 50 or 40))
 
-                                if count < 40 then
+                                if count < 40 and count < maxLimit then
                                     State.BagIsFull = false
 
                                     return
@@ -1709,10 +1778,6 @@ do
                                 if fullBagIcon and fullBagIcon:IsA('ImageLabel') and fullBagIcon.Visible and fullBagIcon.ImageTransparency < 1 then
                                     isFull = true
                                 end
-
-                                local isEvent = (bagFrame.Name ~= 'Coin')
-                                local maxLimit = isEvent and 50 or (rt:IsElite() and 50 or 40)
-
                                 if count >= maxLimit then
                                     isFull = true
                                 end
@@ -1730,18 +1795,19 @@ do
                                 end
 
                                 local currentCount = tonumber(coinsLabel.Text) or 0
+                                local prev = bagCountsByCurrency[bagName] or 0
 
-                                if currentCount > lastCount then
-                                    local gained = currentCount - lastCount
+                                if currentCount > prev then
+                                    local gained = currentCount - prev
 
                                     StatsData.CoinsCollected = StatsData.CoinsCollected + gained
+                                    bagCountsByCurrency[bagName] = currentCount
                                     State.BagCoinCount = currentCount
-                                    State.ActiveCurrencyName = bagFrame.Name
-                                elseif currentCount < lastCount then
+                                    State.ActiveCurrencyName = bagName
+                                elseif currentCount < prev then
+                                    bagCountsByCurrency[bagName] = currentCount
                                     State.BagCoinCount = currentCount
                                 end
-
-                                lastCount = currentCount
 
                                 checkFull()
                             end))
@@ -2209,6 +2275,9 @@ do
 
                     cachedTokensLabel = nil
                     cachedBagContainer = nil
+
+                    table.clear(bagCountsByCurrency)
+                    table.clear(bagLimitsByCurrency)
                 end)
             end
 
@@ -2482,6 +2551,36 @@ do
                     end))
                 end
 
+                local coinsStarted = Network.FindRemoteEvent('CoinsStarted')
+
+                if coinsStarted then
+                    State.RegisterConnection(coinsStarted.OnClientEvent:Connect(function(
+                        bagsData
+                    )
+                        if State.IsTerminated then
+                            return
+                        end
+
+                        GameUiTracker.OnCoinsStarted(bagsData)
+                    end))
+                end
+
+                local coinCollected = Network.FindRemoteEvent('CoinCollected')
+
+                if coinCollected then
+                    State.RegisterConnection(coinCollected.OnClientEvent:Connect(function(
+                        currencyName,
+                        currentCount,
+                        maxLimit
+                    )
+                        if State.IsTerminated then
+                            return
+                        end
+
+                        GameUiTracker.OnCoinCollected(currencyName, currentCount, maxLimit)
+                    end))
+                end
+
                 local roundEnd = Network.FindRemoteEvent('RoundEndFade')
 
                 if roundEnd then
@@ -2493,6 +2592,7 @@ do
 
                         table.clear(PlayerAliveCache)
                         table.clear(PlayerRolesCache)
+                        GameUiTracker.ResetBagState()
                         MapTracker.ResetSafeZoneState()
 
                         if State.CurrentState == State.Action then
