@@ -3086,6 +3086,29 @@ do
 
                 return item.Name == 'Knife' or string.find(string.lower(item.Name), 'knife', 1, true) ~= nil
             end
+            local function FindKnifeTool()
+                local char = LocalPlayer.Character or rt:Character()
+
+                if char then
+                    for _, item in ipairs(char:GetChildren())do
+                        if IsKnifeTool(item) then
+                            return item
+                        end
+                    end
+                end
+
+                local backpack = LocalPlayer:FindFirstChildOfClass('Backpack') or LocalPlayer:FindFirstChild('Backpack')
+
+                if backpack then
+                    for _, item in ipairs(backpack:GetChildren())do
+                        if IsKnifeTool(item) then
+                            return item
+                        end
+                    end
+                end
+
+                return nil
+            end
 
             function Combat.InspectAndEquipKnife()
                 local char = LocalPlayer.Character or rt:Character()
@@ -3277,6 +3300,19 @@ do
 
                 return nil
             end
+            local function CollectAliveEnemies(excludeNames)
+                local list = {}
+
+                for _, plr in ipairs(Players:GetPlayers())do
+                    if plr ~= LocalPlayer and not Network.IsTwinPlayer(plr) and Network.IsPlayerActuallyAlive(plr) then
+                        if not excludeNames or not excludeNames[plr.Name] then
+                            table.insert(list, plr)
+                        end
+                    end
+                end
+
+                return list
+            end
 
             function Combat.TurboKill(targetPlayer, knife)
                 local targetChar = targetPlayer.Character
@@ -3373,6 +3409,8 @@ do
                 local isChainRunning = true
                 local activeTargetPlayer = nil
                 local activeTargetName = ''
+                local twinTargetBlocked = false
+                local triedRandomNames = {}
                 local changeTargetEvent = Network.FindRemoteEvent('ChangeTarget')
                 local roundEndEvent = Network.FindRemoteEvent('RoundEndFade')
                 local netTargetConn = nil
@@ -3422,12 +3460,20 @@ do
                         return
                     end
                     if SETTINGS.RoundMode ~= 'Clear' and SETTINGS.GameMode == 'Twin' and Network.IsTwinPlayer(plr, rawName) then
-                        State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{426}\u{435}\u{43b}\u{44c} \u{2014} \u{422}\u{432}\u{438}\u{43d}\u{43a} (' .. plr.DisplayName .. ')! \u{421}\u{442}\u{43e}\u{43f}.', Color3.fromRGB(100, 255, 120))
+                        local aliveCount, aliveEnemies = CountAliveStats()
 
-                        isChainRunning = false
+                        if aliveCount <= 2 or aliveEnemies == 0 then
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{426}\u{435}\u{43b}\u{44c} \u{2014} \u{422}\u{432}\u{438}\u{43d}\u{43a} (' .. plr.DisplayName .. '), \u{432}\u{440}\u{430}\u{433}\u{43e}\u{432} \u{43d}\u{435}\u{442}. \u{421}\u{442}\u{43e}\u{43f}.', Color3.fromRGB(100, 255, 120))
+
+                            isChainRunning = false
+                        else
+                            twinTargetBlocked = true
+                        end
 
                         return
                     end
+
+                    twinTargetBlocked = false
 
                     local aliveCount, aliveEnemies = CountAliveStats()
 
@@ -3564,6 +3610,77 @@ do
                     local noTargetStreak = 0
                     local startTime = os.clock()
 
+                    local function RunRandomHunterStrike()
+                        if not isChainRunning or not twinTargetBlocked or State.IsTerminated or not SETTINGS.AutoFarmEnabled or State.CurrentState ~= State.Action or State.BagIsFull or SETTINGS.RoundMode ~= 'Assassin' or SETTINGS.GameMode ~= 'Twin' then
+                            return
+                        end
+
+                        local aliveCount, aliveEnemies = CountAliveStats()
+
+                        if aliveCount <= 2 or aliveEnemies == 0 then
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{41e}\u{441}\u{442}\u{430}\u{43b}\u{438}\u{441}\u{44c} \u{442}\u{43e}\u{43b}\u{44c}\u{43a}\u{43e} \u{442}\u{432}\u{438}\u{43d}\u{43a}\u{438}. \u{421}\u{442}\u{43e}\u{43f}.', Color3.fromRGB(100, 255, 120))
+
+                            isChainRunning = false
+
+                            return
+                        end
+
+                        local curKnife = Combat.InspectAndEquipKnife()
+
+                        if not curKnife then
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{41d}\u{43e}\u{436} \u{438}\u{437}\u{44a}\u{44f}\u{442}. \u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43a} \u{444}\u{430}\u{440}\u{43c}\u{443}.', Color3.fromRGB(255, 170, 80))
+
+                            isChainRunning = false
+
+                            return
+                        end
+
+                        knife = curKnife
+
+                        local candidates = CollectAliveEnemies(triedRandomNames)
+
+                        if #candidates == 0 then
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{41d}\u{435}\u{442} \u{434}\u{43e}\u{441}\u{442}\u{443}\u{43f}\u{43d}\u{44b}\u{445} \u{446}\u{435}\u{43b}\u{435}\u{439}. \u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43a} \u{444}\u{430}\u{440}\u{43c}\u{443}.', Color3.fromRGB(255, 170, 80))
+
+                            isChainRunning = false
+
+                            return
+                        end
+
+                        local randPlr = candidates[math.random(1, #candidates)]
+
+                        triedRandomNames[randPlr.Name] = true
+
+                        Combat.TurboKill(randPlr, curKnife)
+                        State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} (\u{43e}\u{445}\u{43e}\u{442}\u{43d}\u{438}\u{43a}): ' .. randPlr.DisplayName .. ' (\u{432}\u{440}\u{430}\u{433}\u{43e}\u{432}: ' .. aliveEnemies .. ')', Color3.fromRGB(255, 140, 60))
+
+                        local waitStart = os.clock()
+
+                        while os.clock() - waitStart < 0.35 do
+                            task.wait(0.05)
+
+                            if State.IsTerminated or not isChainRunning or not twinTargetBlocked or not Network.RoundInProgress() then
+                                return
+                            end
+                            if not FindKnifeTool() then
+                                State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{41f}\u{440}\u{43e}\u{43c}\u{430}\u{445} \u{43f}\u{43e} \u{43e}\u{445}\u{43e}\u{442}\u{43d}\u{438}\u{43a}\u{443} (\u{43d}\u{43e}\u{436} \u{438}\u{437}\u{44a}\u{44f}\u{442}). \u{41a} \u{444}\u{430}\u{440}\u{43c}\u{443}.', Color3.fromRGB(255, 170, 80))
+
+                                isChainRunning = false
+
+                                return
+                            end
+                            if not Network.IsPlayerActuallyAlive(randPlr) then
+                                break
+                            end
+                        end
+
+                        if not FindKnifeTool() then
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{41f}\u{440}\u{43e}\u{43c}\u{430}\u{445} \u{43f}\u{43e} \u{43e}\u{445}\u{43e}\u{442}\u{43d}\u{438}\u{43a}\u{443} (\u{43d}\u{43e}\u{436} \u{438}\u{437}\u{44a}\u{44f}\u{442}). \u{41a} \u{444}\u{430}\u{440}\u{43c}\u{443}.', Color3.fromRGB(255, 170, 80))
+
+                            isChainRunning = false
+                        end
+                    end
+
                     while isChainRunning and not State.IsTerminated and SETTINGS.AutoFarmEnabled and State.CurrentState == State.Action and not State.BagIsFull and (SETTINGS.RoundMode == 'Assassin' or SETTINGS.RoundMode == 'Clear') do
                         task.wait(0.05)
 
@@ -3585,14 +3702,26 @@ do
 
                             break
                         end
+                        if os.clock() - startTime > 12 then
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{422}\u{430}\u{439}\u{43c}-\u{430}\u{443}\u{442}. \u{41f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43a} \u{444}\u{430}\u{440}\u{43c}\u{443}.', Color3.fromRGB(200, 200, 100))
+
+                            break
+                        end
+                        if twinTargetBlocked and SETTINGS.RoundMode == 'Assassin' and SETTINGS.GameMode == 'Twin' then
+                            RunRandomHunterStrike()
+
+                            continue
+                        end
                         if activeTargetPlayer and activeTargetPlayer.Character then
                             local tHum = activeTargetPlayer.Character:FindFirstChildOfClass('Humanoid')
 
                             if tHum and tHum.Health > 0 then
                                 if SETTINGS.RoundMode ~= 'Clear' and SETTINGS.GameMode == 'Twin' and Network.IsTwinPlayer(activeTargetPlayer, activeTargetName) then
-                                    State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{426}\u{435}\u{43b}\u{44c} \u{2014} \u{422}\u{432}\u{438}\u{43d}\u{43a}. \u{421}\u{442}\u{43e}\u{43f}.', Color3.fromRGB(100, 255, 120))
+                                    twinTargetBlocked = true
 
-                                    break
+                                    RunRandomHunterStrike()
+
+                                    continue
                                 end
                                 if aliveCount <= stopLimit then
                                     break
