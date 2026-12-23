@@ -3371,11 +3371,14 @@ do
             end
 
             local killChainActive = false
+            local allowAutoEquipKnife = false
 
             local function RunKillChain()
                 if not Network.RoundInProgress() or not Network.CheckIfPlayerWasInARound() then
                     return
                 end
+
+                allowAutoEquipKnife = true
 
                 local knife = Combat.InspectAndEquipKnife()
 
@@ -3440,6 +3443,8 @@ do
 
                         uiTextConn = nil
                     end
+
+                    allowAutoEquipKnife = false
 
                     Combat.UnequipKnife()
                 end
@@ -3824,6 +3829,7 @@ do
 
                 local ok, err = pcall(RunKillChain)
 
+                allowAutoEquipKnife = false
                 killChainActive = false
 
                 if not ok then
@@ -3904,9 +3910,15 @@ do
                 State.UpdateStatus('Kill All: \u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} \u{437}\u{430}\u{432}\u{435}\u{440}\u{448}\u{435}\u{43d}\u{430}. \u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{437}\u{430}\u{432}\u{435}\u{440}\u{448}\u{435}\u{43d}\u{438}\u{44f} \u{440}\u{430}\u{443}\u{43d}\u{434}\u{430}...', Color3.fromRGB(100, 255, 120))
             end
             function Combat.Init()
-                Network.OnGiveWeapon = Combat.InspectAndEquipKnife
+                Network.OnGiveWeapon = function()
+                    if allowAutoEquipKnife then
+                        Combat.InspectAndEquipKnife()
+                    end
+                end
 
                 State.RegisterCleanup(function()
+                    allowAutoEquipKnife = false
+
                     Combat.UnequipKnife()
                 end)
             end
@@ -3938,11 +3950,18 @@ do
             local SETTINGS = State.SETTINGS
             local rt = State.rt
             local PotatoMode = {}
+            local FLUSH_INTERVAL_SEC = 45
+            local FLUSH_FRAMES = 3
             local RenderingDisabled = false
+            local isFlushingRender = false
             local SavedLighting = nil
+            local SavedQualityLevel = nil
             local EffectsToDestroy = {
                 ['Decal'] = true,
                 ['Texture'] = true,
+                ['SurfaceAppearance'] = true,
+                ['Beam'] = true,
+                ['Highlight'] = true,
                 ['Sky'] = true,
                 ['Atmosphere'] = true,
                 ['SunRaysEffect'] = true,
@@ -3966,14 +3985,20 @@ do
 
                     return
                 end
-                if not RenderingDisabled and v:IsA('BasePart') then
+                if v:IsA('BasePart') then
                     v.Material = Enum.Material.SmoothPlastic
                     v.Reflectance = 0
                     v.CastShadow = false
 
                     if v:IsA('MeshPart') then
-                        v.TextureID = ''
+                        pcall(function()
+                            v.TextureID = ''
+                        end)
                     end
+                elseif v:IsA('SpecialMesh') then
+                    pcall(function()
+                        v.TextureId = ''
+                    end)
                 end
             end
 
@@ -3997,6 +4022,57 @@ do
                     end)
                 end
             end
+
+            local function SetLowQuality()
+                pcall(function()
+                    local ugs = UserSettings():GetService('UserGameSettings')
+
+                    if SavedQualityLevel == nil then
+                        SavedQualityLevel = ugs.SavedQualityLevel
+                    end
+
+                    ugs.SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel1
+                end)
+            end
+            local function RestoreQuality()
+                if SavedQualityLevel ~= nil then
+                    pcall(function()
+                        local ugs = UserSettings():GetService('UserGameSettings')
+
+                        ugs.SavedQualityLevel = SavedQualityLevel
+                    end)
+                end
+            end
+            local function FlushRenderQueue()
+                if not SETTINGS.PotatoMode or not RenderingDisabled or State.IsTerminated or isFlushingRender then
+                    return
+                end
+
+                isFlushingRender = true
+
+                pcall(function()
+                    RunService:Set3dRenderingEnabled(true)
+                end)
+
+                for _ = 1, FLUSH_FRAMES do
+                    if State.IsTerminated or not SETTINGS.PotatoMode then
+                        break
+                    end
+
+                    RunService.RenderStepped:Wait()
+                end
+
+                if SETTINGS.PotatoMode and not State.IsTerminated then
+                    local ok3d = pcall(function()
+                        RunService:Set3dRenderingEnabled(false)
+                    end)
+
+                    RenderingDisabled = ok3d
+                end
+
+                isFlushingRender = false
+            end
+
             function PotatoMode.applyPotatoMode()
                 if SETTINGS.PotatoMode then
                     local supported = PotatoMode.setTargetFps(SETTINGS.FpsCap)
@@ -4005,6 +4081,7 @@ do
                         State.UpdateStatus('FPS Cap: \u{43d}\u{435} \u{43f}\u{43e}\u{434}\u{434}\u{435}\u{440}\u{436}\u{438}\u{432}\u{430}\u{435}\u{442}\u{441}\u{44f} \u{438}\u{43d}\u{436}\u{435}\u{43a}\u{442}\u{43e}\u{440}\u{43e}\u{43c}', Color3.fromRGB(255, 120, 120))
                     end
 
+                    SetLowQuality()
                     pcall(function()
                         StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
                     end)
@@ -4068,7 +4145,7 @@ do
                             if not SETTINGS.PotatoMode or State.IsTerminated then
                                 return
                             end
-                            if EffectsToDestroy[child.ClassName] or (not RenderingDisabled and child:IsA('BasePart')) then
+                            if EffectsToDestroy[child.ClassName] or child:IsA('BasePart') or child:IsA('SpecialMesh') then
                                 makePartPotato(child)
 
                                 return
@@ -4114,7 +4191,7 @@ do
                             if not SETTINGS.PotatoMode or State.IsTerminated then
                                 return
                             end
-                            if EffectsToDestroy[child.ClassName] or (not RenderingDisabled and child:IsA('BasePart')) then
+                            if EffectsToDestroy[child.ClassName] or child:IsA('BasePart') or child:IsA('SpecialMesh') then
                                 makePartPotato(child)
 
                                 return
@@ -4159,6 +4236,7 @@ do
                     RenderingDisabled = false
 
                     PotatoMode.RestoreLighting()
+                    RestoreQuality()
 
                     for _, conn in pairs(rt.potatoConnections)do
                         if conn.Connected then
@@ -4172,11 +4250,15 @@ do
             function PotatoMode.Init()
                 task.spawn(function()
                     while not State.IsTerminated do
+                        task.wait(FLUSH_INTERVAL_SEC)
+
+                        if State.IsTerminated then
+                            break
+                        end
                         if SETTINGS.PotatoMode then
                             PotatoMode.setTargetFps(SETTINGS.FpsCap)
+                            FlushRenderQueue()
                         end
-
-                        task.wait(40)
                     end
                 end)
                 State.RegisterCleanup(function()
@@ -4194,7 +4276,13 @@ do
                         StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
                         RunService:Set3dRenderingEnabled(true)
                         PotatoMode.RestoreLighting()
+                        RestoreQuality()
                     end)
+
+                    RenderingDisabled = false
+                    isFlushingRender = false
+                    SavedLighting = nil
+                    SavedQualityLevel = nil
                 end)
             end
 
