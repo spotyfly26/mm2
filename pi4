@@ -1,0 +1,25 @@
+-- Work at a Pizza Place: Network Names + SupplyButtons + Customers + Ovens + Orders
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+assert(typeof(writefile) == "function", "writefile недоступен")
+pcall(makefolder, "Pizza_Diag")
+
+local lines = {}
+local function add(s)
+    table.insert(lines, tostring(s))
+end
+
+local function instDesc(inst)
+    if typeof(inst) ~= "Instance" then return tostring(inst) end
+    local full = inst:GetFullName()
+    if inst.Name == "" and inst.Parent then
+        local idx = table.find(inst.Parent:GetChildren(), inst)
+        return string.format("<%s:%s[#%s]>", inst.ClassName, inst.Parent:GetFullName(), tostring(idx))
+    end
+    return string.format("<%s:%s>", inst.ClassName, full)
+end
+
+-- 1. Имена ремоутов из Network (через getupvalues)
+add("=== 1. NETWORK REMOTE NAMES ===")
+local ok
