@@ -1,0 +1,107 @@
+--!nocheck
+local CONFIG = {
+    BoxId = "Christmas2026Box",
+    BoxType = "MysteryBox",
+    CurrencyId = "SnowTokens2026",
+    Price = 600,
+    DelayBetweenOpens = 0.35,
+    MaxConsecutiveErrors = 5,
+}
+
+local SharedEnv = (typeof(getgenv) == "function" and getgenv()) or _G
+if typeof(SharedEnv.MM2_CaseOpener_Stop) == "function" then
+    pcall(SharedEnv.MM2_CaseOpener_Stop)
+end
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local OpenCrate = Remotes:WaitForChild("Shop"):WaitForChild("OpenCrate") :: RemoteFunction
+local InventoryRemotes = Remotes:WaitForChild("Inventory")
+local GetProfileData = InventoryRemotes:WaitForChild("GetProfileData") :: RemoteFunction
+local ChangeInventoryItem = InventoryRemotes:WaitForChild("ChangeInventoryItem") :: RemoteEvent
+
+local isStopped = false
+local balance = 0
+local balanceVersion = 0
+local invConn: RBXScriptConnection? = nil
+
+local function Stop()
+    if isStopped then return end
+    isStopped = true
+    if invConn then
+        pcall(function()
+            invConn:Disconnect()
+        end)
+        invConn = nil
+    end
+    if SharedEnv.MM2_CaseOpener_Stop == Stop then
+        SharedEnv.MM2_CaseOpener_Stop = nil
+    end
+end
+
+SharedEnv.MM2_CaseOpener_Stop = Stop
+
+invConn = ChangeInventoryItem.OnClientEvent:Connect(function(category, itemId, newCount)
+    if isStopped then return end
+    if category == "Materials" and itemId == CONFIG.CurrencyId and typeof(newCount) == "number" then
+        balance = newCount
+        balanceVersion = balanceVersion + 1
+    end
+end)
+
+local okProfile, profile = pcall(function()
+    return GetProfileData:InvokeServer()
+end)
+if okProfile and typeof(profile) == "table" then
+    local mats = profile.Materials
+    if typeof(mats) == "table" and typeof(mats.Owned) == "table" then
+        local current = mats.Owned[CONFIG.CurrencyId]
+        if typeof(current) == "number" then
+            balance = current
+        end
+    end
+else
+    warn("[CaseOpener] Не удалось получить GetProfileData: " .. tostring(profile))
+    Stop()
+    return
+end
+
+print(string.format("[CaseOpener] Старт: %s (%s) | Баланс: %d | Цена: %d", CONFIG.BoxId, CONFIG.CurrencyId, balance, CONFIG.Price))
+
+local openedCount = 0
+local consecutiveErrors = 0
+
+while not isStopped do
+    if balance < CONFIG.Price then
+        break
+    end
+
+    local prevVersion = balanceVersion
+    local ok, result = pcall(function()
+        return OpenCrate:InvokeServer(CONFIG.BoxId, CONFIG.BoxType, CONFIG.CurrencyId)
+    end)
+
+    if ok and result ~= nil and result ~= false then
+        openedCount = openedCount + 1
+        consecutiveErrors = 0
+        if balanceVersion == prevVersion then
+            balance = math.max(0, balance - CONFIG.Price)
+        end
+        print(string.format("[CaseOpener] Открыт #%d -> %s | Остаток: %d", openedCount, tostring(result), balance))
+    else
+        consecutiveErrors = consecutiveErrors + 1
+        warn(string.format("[CaseOpener] Ошибка/отказ #%d: %s", consecutiveErrors, tostring(result)))
+        if consecutiveErrors >= CONFIG.MaxConsecutiveErrors then
+            warn("[CaseOpener] Превышен лимит ошибок подряд, остановка.")
+            break
+        end
+    end
+
+    if balance < CONFIG.Price or isStopped then
+        break
+    end
+    task.wait(CONFIG.DelayBetweenOpens)
+end
+
+Stop()
+print(string.format("[CaseOpener] Завершено. Открыто ящиков: %d | Остаток %s: %d", openedCount, CONFIG.CurrencyId, balance))
