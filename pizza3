@@ -114,7 +114,6 @@ local THROTTLE_REMOTES = {
 local lastLogTime = {}
 local startClock = os.clock()
 local isStopped = false
-local inHook = false
 
 writefile(LOG_FILE, "=== PIZZA REMOTE LOG STARTED ===\n")
 
@@ -127,7 +126,7 @@ local function describeRemote(inst)
     return full
 end
 
-local function logRemote(method, inst, ...)
+local function logRemote(method, inst, argc, args)
     if isStopped then return end
     if IGNORE_REMOTES[inst.Name] then return end
 
@@ -140,17 +139,19 @@ local function logRemote(method, inst, ...)
         lastLogTime[inst] = now
     end
 
-    local n = select("#", ...)
-    local args = { ... }
     local parts = {}
-    for i = 1, n do
+    for i = 1, argc do
         table.insert(parts, string.format("#%d=%s", i, fmtVal(args[i], 0, 15)))
     end
 
     local line = string.format("[+%06.2fs] %s | %s | (%d) %s",
-        os.clock() - startClock, method, describeRemote(inst), n, table.concat(parts, " | "))
+        os.clock() - startClock, method, describeRemote(inst), argc, table.concat(parts, " | "))
     print(line)
     pcall(appendfile, LOG_FILE, line .. "\n")
+end
+
+local function safeLogRemote(method, inst, argc, args)
+    pcall(logRemote, method, inst, argc, args)
 end
 
 local hasHook = (typeof(hookmetamethod) == "function")
@@ -161,15 +162,20 @@ if not hasHook or not hasGetMethod then
 end
 
 local wrap = (typeof(newcclosure) == "function") and newcclosure or function(f) return f end
+local setMethod = (typeof(setnamecallmethod) == "function") and setnamecallmethod or nil
 local oldNamecall
 oldNamecall = hookmetamethod(game, "__namecall", wrap(function(self, ...)
-    if not isStopped and not inHook and (typeof(checkcaller) ~= "function" or not checkcaller()) then
+    if not isStopped and (typeof(checkcaller) ~= "function" or not checkcaller()) then
         local method = getnamecallmethod()
         if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" then
-            if self:IsA("RemoteEvent") or self:IsA("RemoteFunction") then
-                inHook = true
-                pcall(logRemote, method, self, ...)
-                inHook = false
+            local cls = self.ClassName
+            if cls == "RemoteEvent" or cls == "RemoteFunction" then
+                local argc = select("#", ...)
+                local args = { ... }
+                task.defer(safeLogRemote, method, self, argc, args)
+            end
+            if setMethod then
+                setMethod(method)
             end
         end
     end
