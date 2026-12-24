@@ -11,10 +11,12 @@ do
             Config.CONFIG_FOLDER = 'MM2AIO'
             Config.MAP_SIZES_FILE = Config.CONFIG_FOLDER .. '/map_sizes.json'
             Config.LEGACY_MAP_SIZES_FILE = 'mm2_map_sizes.json'
-            Config.SPAWNS_SCHEMA_KEY = '_spawns'
+            Config.MAP_SCHEMA_KEY = '_coin_areas'
+            Config.MAP_ALIASES_KEY = '_aliases'
             Config.MAP_BLACKLIST_VALUE = -1
             Config.PROFILE_FILE = Config.CONFIG_FOLDER .. '/profile.json'
             Config.MapSizesCache = {}
+            Config.MapAliasesCache = {}
 
             function Config.SanitizeFileName(name)
                 local raw = name
@@ -73,10 +75,13 @@ do
                 lower = string.gsub(lower, "'s$", '')
                 lower = string.gsub(lower, '\u{2019}s(%A)', '%1')
                 lower = string.gsub(lower, '\u{2019}s$', '')
+                lower = string.gsub(lower, '[%s_%-]+%d+v%d+$', '')
 
                 return (string.gsub(lower, '[^%w]', ''))
             end
             function Config.LoadMapSizes()
+                table.clear(Config.MapAliasesCache)
+
                 local rf = readfile or (syn and syn.readfile)
                 local isf = isfile or (syn and syn.isfile)
 
@@ -104,11 +109,26 @@ do
                                 return HttpService:JSONDecode(content)
                             end)
 
-                            if decodeOk and typeof(data) == 'table' and data[Config.SPAWNS_SCHEMA_KEY] == 1 then
+                            if decodeOk and typeof(data) == 'table' and data[Config.MAP_SCHEMA_KEY] == 1 then
+                                local rawAliases = data[Config.MAP_ALIASES_KEY]
+
+                                if typeof(rawAliases) == 'table' then
+                                    for wsKey, voteKey in pairs(rawAliases)do
+                                        if typeof(wsKey) == 'string' and typeof(voteKey) == 'string' then
+                                            local normWs = Config.NormalizeMapKey(wsKey)
+                                            local normVote = Config.NormalizeMapKey(voteKey)
+
+                                            if normWs ~= '' and normVote ~= '' and normWs ~= normVote then
+                                                Config.MapAliasesCache[normWs] = normVote
+                                            end
+                                        end
+                                    end
+                                end
+
                                 local cleanData = {}
 
                                 for k, v in pairs(data)do
-                                    if typeof(k) == 'string' and k ~= Config.SPAWNS_SCHEMA_KEY and typeof(v) == 'number' and v == v then
+                                    if typeof(k) == 'string' and string.sub(k, 1, 1) ~= '_' and typeof(v) == 'number' and v == v then
                                         local normKey = Config.NormalizeMapKey(k)
 
                                         if normKey ~= '' then
@@ -135,8 +155,15 @@ do
 
                 if typeof(wf) == 'function' then
                     pcall(function()
+                        local aliasesCopy = {}
+
+                        for wsKey, voteKey in pairs(Config.MapAliasesCache)do
+                            aliasesCopy[wsKey] = voteKey
+                        end
+
                         local toSave = {
-                            [Config.SPAWNS_SCHEMA_KEY] = 1,
+                            [Config.MAP_SCHEMA_KEY] = 1,
+                            [Config.MAP_ALIASES_KEY] = aliasesCopy,
                         }
 
                         for k, v in pairs(Config.MapSizesCache)do
@@ -151,27 +178,74 @@ do
                 end
             end
 
-            function Config.SaveMapSize(mapName, area)
-                if not mapName or mapName == '' or not area or area <= 0 then
-                    return
+            function Config.ResolveMapKey(mapName)
+                local k = Config.NormalizeMapKey(mapName)
+
+                return Config.MapAliasesCache[k] or k
+            end
+            function Config.GetMapSize(mapName)
+                if not mapName or mapName == '' then
+                    return nil
                 end
 
-                local key = Config.NormalizeMapKey(mapName)
+                local k = Config.ResolveMapKey(mapName)
 
-                if key == '' or Config.MapSizesCache[key] == area then
-                    return
+                return (k ~= '') and Config.MapSizesCache[k] or nil
+            end
+            function Config.SaveMapAlias(workspaceName, voteName)
+                if not workspaceName or workspaceName == '' or not voteName or voteName == '' then
+                    return false
                 end
 
-                Config.MapSizesCache[key] = area
+                local wsKey = Config.NormalizeMapKey(workspaceName)
+                local voteKey = Config.NormalizeMapKey(voteName)
+
+                if wsKey == '' or voteKey == '' or wsKey == voteKey then
+                    return false
+                end
+                if Config.MapAliasesCache[wsKey] == voteKey then
+                    return false
+                end
+
+                Config.MapAliasesCache[wsKey] = voteKey
 
                 WriteMapSizesFile()
+
+                return true
+            end
+            function Config.SaveMapSize(mapName, spread, aliasVoteName)
+                if not mapName or mapName == '' or not spread or spread <= 0 then
+                    return
+                end
+
+                local wsKey = Config.NormalizeMapKey(mapName)
+                local voteKey = (aliasVoteName and aliasVoteName ~= '') and Config.NormalizeMapKey(aliasVoteName) or ''
+                local targetKey = (voteKey ~= '') and voteKey or (Config.MapAliasesCache[wsKey] or wsKey)
+
+                if targetKey == '' then
+                    return
+                end
+
+                local changed = false
+
+                if Config.MapSizesCache[targetKey] ~= spread then
+                    Config.MapSizesCache[targetKey] = spread
+                    changed = true
+                end
+                if voteKey ~= '' and wsKey ~= '' and wsKey ~= voteKey and Config.MapAliasesCache[wsKey] ~= voteKey then
+                    Config.MapAliasesCache[wsKey] = voteKey
+                    changed = true
+                end
+                if changed then
+                    WriteMapSizesFile()
+                end
             end
             function Config.IsMapBlacklisted(mapName)
                 if not mapName or mapName == '' then
                     return false
                 end
 
-                local key = Config.NormalizeMapKey(mapName)
+                local key = Config.ResolveMapKey(mapName)
 
                 if key == '' then
                     return false
@@ -179,12 +253,14 @@ do
 
                 return Config.MapSizesCache[key] == Config.MAP_BLACKLIST_VALUE
             end
-            function Config.BlacklistMap(mapName)
+            function Config.BlacklistMap(mapName, aliasVoteName)
                 if not mapName or mapName == '' then
                     return false
                 end
 
-                local key = Config.NormalizeMapKey(mapName)
+                local wsKey = Config.NormalizeMapKey(mapName)
+                local voteKey = (aliasVoteName and aliasVoteName ~= '') and Config.NormalizeMapKey(aliasVoteName) or ''
+                local key = (voteKey ~= '') and voteKey or (Config.MapAliasesCache[wsKey] or wsKey)
 
                 if key == '' then
                     return false
@@ -193,10 +269,20 @@ do
                 local existing = Config.MapSizesCache[key]
 
                 if existing and (existing > 0 or existing == Config.MAP_BLACKLIST_VALUE) then
+                    if voteKey ~= '' and wsKey ~= '' and wsKey ~= voteKey and Config.MapAliasesCache[wsKey] ~= voteKey then
+                        Config.MapAliasesCache[wsKey] = voteKey
+
+                        WriteMapSizesFile()
+                    end
+
                     return false
                 end
 
                 Config.MapSizesCache[key] = Config.MAP_BLACKLIST_VALUE
+
+                if voteKey ~= '' and wsKey ~= '' and wsKey ~= voteKey then
+                    Config.MapAliasesCache[wsKey] = voteKey
+                end
 
                 WriteMapSizesFile()
 
@@ -430,6 +516,9 @@ do
             State.HasVoted = false
             State.LastVoteMapKeys = {}
             State.LastVoteScanTime = 0
+            State.LastVoteWinnerName = nil
+            State.LastVoteWinnerTime = 0
+            State.LastVoteSnapshotNames = {}
             State.ScreenGui = nil
             State.MainFrame = nil
             State.InitialBypassActive = false
@@ -471,6 +560,7 @@ do
             State.DoRejoin = function(_reason, _isManual, _targetMode) end
             State.OnCoinContainerReady = function(_container) end
             State.OnMapCleanup = function() end
+            State.OnLoadingMap = function() end
 
             function State.ChangeState(newState)
                 State.CurrentState = newState
@@ -676,110 +766,123 @@ do
             local safeZoneDone = false
             local safeZoneGen = 0
 
-            local function Cross2D(o, a, b)
-                return (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X)
+            local function FindCoinAreasContainer(mapModel)
+                return mapModel:FindFirstChild('CoinAreas') or mapModel:FindFirstChild('CoinSpawns')
             end
-            local function CalculateMapArea(mapModel)
-                local spawns = mapModel:FindFirstChild('Spawns')
-
-                if not spawns then
-                    return nil
-                end
-
-                local sorted = {}
+            local function CalculateCoinAreasSpread(container)
+                local xs = {}
+                local ys = {}
+                local zs = {}
+                local ws = {}
+                local ivs = {}
+                local count = 0
+                local totalW = 0
+                local sumWX, sumWY, sumWZ = 0, 0, 0
 
                 local function addPart(part)
                     local p = part.Position
+                    local s = part.Size
 
-                    if p.X == p.X and p.Z == p.Z then
-                        table.insert(sorted, Vector2.new(p.X, p.Z))
+                    if p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then
+                        return
                     end
+                    if s.X ~= s.X or s.Y ~= s.Y or s.Z ~= s.Z then
+                        return
+                    end
+
+                    local w = math.max(s.X * s.Z, 1e-3)
+                    local iv = (s.X * s.X + s.Y * s.Y + s.Z * s.Z) / 12
+
+                    count = count + 1
+                    xs[count] = p.X
+                    ys[count] = p.Y
+                    zs[count] = p.Z
+                    ws[count] = w
+                    ivs[count] = iv
+                    totalW = totalW + w
+                    sumWX = sumWX + w * p.X
+                    sumWY = sumWY + w * p.Y
+                    sumWZ = sumWZ + w * p.Z
                 end
 
-                if spawns:IsA('BasePart') then
-                    addPart(spawns)
+                if container:IsA('BasePart') then
+                    addPart(container)
                 end
 
-                for _, desc in ipairs(spawns:GetDescendants())do
+                for _, desc in ipairs(container:GetDescendants())do
                     if desc:IsA('BasePart') then
                         addPart(desc)
                     end
                 end
 
-                if #sorted < 3 then
-                    return nil
+                if count == 0 or totalW <= 0 then
+                    return nil, 0
                 end
 
-                table.sort(sorted, function(a, b)
-                    if a.X ~= b.X then
-                        return a.X < b.X
-                    end
+                local cx = sumWX / totalW
+                local cy = sumWY / totalW
+                local cz = sumWZ / totalW
+                local sumVar = 0
 
-                    return a.Y < b.Y
-                end)
+                for i = 1, count do
+                    local dx = xs[i] - cx
+                    local dy = ys[i] - cy
+                    local dz = zs[i] - cz
 
-                local unique = {}
-
-                for _, p in ipairs(sorted)do
-                    local prev = unique[#unique]
-
-                    if not prev or math.abs(p.X - prev.X) > 1e-3 or math.abs(p.Y - prev.Y) > 1e-3 then
-                        table.insert(unique, p)
-                    end
+                    sumVar = sumVar + ws[i] * (dx * dx + dy * dy + dz * dz + ivs[i])
                 end
 
-                if #unique < 3 then
-                    return nil
-                end
+                local varTotal = sumVar / totalW
+                local rms = math.sqrt(2 * math.max(varTotal, 0))
 
-                local lower = {}
-
-                for _, p in ipairs(unique)do
-                    while#lower >= 2 and Cross2D(lower[#lower - 1], lower[#lower], p) <= 0 do
-                        table.remove(lower)
-                    end
-
-                    table.insert(lower, p)
-                end
-
-                local upper = {}
-
-                for i = #unique, 1, -1 do
-                    local p = unique[i]
-
-                    while#upper >= 2 and Cross2D(upper[#upper - 1], upper[#upper], p) <= 0 do
-                        table.remove(upper)
-                    end
-
-                    table.insert(upper, p)
-                end
-
-                table.remove(lower)
-                table.remove(upper)
-
-                for _, p in ipairs(upper)do
-                    table.insert(lower, p)
-                end
-
-                local hullCount = #lower
-
-                if hullCount < 3 then
-                    return nil
-                end
-
-                local sum = 0
-
-                for i = 1, hullCount do
-                    local a = lower[i]
-                    local b = lower[(i % hullCount) + 1]
-
-                    sum = sum + (a.X * b.Y - b.X * a.Y)
-                end
-
-                local area = math.floor(math.abs(sum) * 0.5 + 0.5)
-
-                return (area > 0) and area or nil
+                return math.max(1, math.floor(rms + 0.5)), count
             end
+            local function ResolveVoteNameForMap(rawName)
+                local age = os.clock() - State.LastVoteWinnerTime
+
+                if age <= 35 and State.LastVoteWinnerName and State.LastVoteWinnerName ~= '' then
+                    return State.LastVoteWinnerName
+                end
+
+                local wsKey = Config.NormalizeMapKey(rawName)
+
+                if wsKey == '' or Config.MapAliasesCache[wsKey] then
+                    return nil
+                end
+                if age <= 35 and next(State.LastVoteSnapshotNames) ~= nil then
+                    local exact = State.LastVoteSnapshotNames[wsKey]
+
+                    if exact then
+                        return exact
+                    end
+
+                    local bestLen = 0
+                    local bestVoteName = nil
+                    local ambiguous = false
+
+                    for voteKey, voteName in pairs(State.LastVoteSnapshotNames)do
+                        local vLen = #voteKey
+
+                        if vLen >= 3 and #wsKey > vLen and string.sub(wsKey, 1, vLen) == voteKey then
+                            if vLen > bestLen then
+                                bestLen = vLen
+                                bestVoteName = voteName
+                                ambiguous = false
+                            elseif vLen == bestLen then
+                                ambiguous = true
+                            end
+                        end
+                    end
+
+                    if bestVoteName and not ambiguous then
+                        return bestVoteName
+                    end
+                end
+
+                return nil
+            end
+
+            local ComputeMapSector
 
             function MapTracker.RecordMapSizeIfNew(mapInstance)
                 if State.IsTerminated or not mapInstance or not mapInstance.Parent then
@@ -792,54 +895,111 @@ do
                     return
                 end
 
-                local key = Config.NormalizeMapKey(rawName)
+                local wsKey = Config.NormalizeMapKey(rawName)
 
-                if key == '' then
+                if wsKey == '' then
                     return
                 end
 
-                local existing = Config.MapSizesCache[key]
+                local voteName = ResolveVoteNameForMap(rawName)
+                local targetKey = (voteName and Config.NormalizeMapKey(voteName)) or Config.ResolveMapKey(rawName)
+                local existing = (targetKey ~= '') and Config.MapSizesCache[targetKey] or nil
 
                 if existing and (existing > 0 or existing == Config.MAP_BLACKLIST_VALUE) then
+                    if voteName then
+                        Config.SaveMapAlias(rawName, voteName)
+                    end
+
                     return
                 end
 
                 task.spawn(function()
-                    local spawns = mapInstance:FindFirstChild('Spawns') or mapInstance:WaitForChild('Spawns', 10)
+                    local coinAreas = FindCoinAreasContainer(mapInstance)
 
-                    if not spawns then
-                        if not State.IsTerminated and mapInstance.Parent == Workspace and Config.BlacklistMap(rawName) then
-                            print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", rawName, Config.MAP_SIZES_FILE))
-                            State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns)", rawName), Color3.fromRGB(255, 170, 80))
+                    if not coinAreas and mapInstance:FindFirstChild('CoinContainer') then
+                        return
+                    end
+                    if not coinAreas then
+                        local waitStart = os.clock()
+
+                        while not State.IsTerminated and mapInstance.Parent == Workspace and (os.clock() - waitStart < 8) do
+                            coinAreas = FindCoinAreasContainer(mapInstance)
+
+                            if coinAreas then
+                                break
+                            end
+                            if mapInstance:FindFirstChild('CoinContainer') then
+                                return
+                            end
+
+                            task.wait(0.15)
+                        end
+                    end
+                    if State.IsTerminated or not mapInstance.Parent then
+                        return
+                    end
+                    if not coinAreas then
+                        if mapInstance.Parent == Workspace and mapInstance:FindFirstChild('Spawns') and not mapInstance:FindFirstChild('CoinContainer') and Config.BlacklistMap(rawName, voteName) then
+                            print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} CoinAreas/CoinSpawns). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", rawName, Config.MAP_SIZES_FILE))
+                            State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} CoinAreas)", rawName), Color3.fromRGB(255, 170, 80))
                         end
 
                         return
                     end
+
+                    local spread, partCount = CalculateCoinAreasSpread(coinAreas)
+
+                    if CurrentMapInstance == mapInstance then
+                        local sector = ComputeMapSector(mapInstance, coinAreas)
+
+                        if sector then
+                            CurrentMapSector = sector
+                        end
+                    end
+
+                    task.wait(0.4)
+
+                    if not State.IsTerminated and mapInstance.Parent and coinAreas.Parent then
+                        local newSpread, newCount = CalculateCoinAreasSpread(coinAreas)
+
+                        if newSpread and newCount >= partCount then
+                            spread = newSpread
+                            partCount = newCount
+
+                            if CurrentMapInstance == mapInstance then
+                                local newSector = ComputeMapSector(mapInstance, coinAreas)
+
+                                if newSector then
+                                    CurrentMapSector = newSector
+                                end
+                            end
+                        end
+                    end
                     if State.IsTerminated or not mapInstance.Parent then
                         return
                     end
 
-                    task.wait(1)
-
-                    if State.IsTerminated or not mapInstance.Parent then
-                        return
-                    end
-
-                    local curExisting = Config.MapSizesCache[key]
+                    local finalVoteName = voteName or ResolveVoteNameForMap(rawName)
+                    local finalKey = (finalVoteName and Config.NormalizeMapKey(finalVoteName)) or Config.ResolveMapKey(rawName)
+                    local curExisting = (finalKey ~= '') and Config.MapSizesCache[finalKey] or nil
 
                     if curExisting and (curExisting > 0 or curExisting == Config.MAP_BLACKLIST_VALUE) then
+                        if finalVoteName then
+                            Config.SaveMapAlias(rawName, finalVoteName)
+                        end
+
                         return
                     end
+                    if spread and spread > 0 then
+                        Config.SaveMapSize(rawName, spread, finalVoteName)
 
-                    local area = CalculateMapArea(mapInstance)
+                        local labelName = (finalVoteName and Config.NormalizeMapKey(finalVoteName) ~= wsKey) and string.format('%s (%s)', finalVoteName, rawName) or rawName
 
-                    if area and area > 0 then
-                        Config.SaveMapSize(rawName, area)
-                        print(string.format("[MM2 AIO] \u{41d}\u{43e}\u{432}\u{430}\u{44f} \u{43a}\u{430}\u{440}\u{442}\u{430} '%s' \u{437}\u{430}\u{43c}\u{435}\u{440}\u{435}\u{43d}\u{430} \u{43f}\u{43e} Spawns XZ: %d \u{43a}\u{432}. \u{441}\u{442}\u{443}\u{434}\u{43e}\u{432}. \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", rawName, area, Config.MAP_SIZES_FILE))
-                        State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' = %d \u{441}\u{442}\u{443}\u{434}\u{43e}\u{432}", rawName, area), Color3.fromRGB(100, 255, 150))
-                    elseif mapInstance.Parent == Workspace and Config.BlacklistMap(rawName) then
-                        print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} \u{432}\u{430}\u{43b}\u{438}\u{434}\u{43d}\u{44b}\u{445} Spawns). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", rawName, Config.MAP_SIZES_FILE))
-                        State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns)", rawName), Color3.fromRGB(255, 170, 80))
+                        print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{437}\u{430}\u{43c}\u{435}\u{440}\u{435}\u{43d}\u{430} \u{43f}\u{43e} CoinAreas (3D RMS, %d \u{43f}\u{43b}\u{438}\u{442}): %d \u{441}\u{442}\u{443}\u{434}\u{43e}\u{432}. \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", labelName, partCount, spread, Config.MAP_SIZES_FILE))
+                        State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' = %d \u{441}\u{442}\u{443}\u{434}\u{43e}\u{432}", finalVoteName or rawName, spread), Color3.fromRGB(100, 255, 150))
+                    elseif mapInstance.Parent == Workspace and not mapInstance:FindFirstChild('CoinContainer') and Config.BlacklistMap(rawName, finalVoteName) then
+                        print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43f}\u{443}\u{441}\u{442}\u{43e}\u{439} CoinAreas). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", rawName, Config.MAP_SIZES_FILE))
+                        State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43f}\u{443}\u{441}\u{442}\u{43e}\u{439} CoinAreas)", rawName), Color3.fromRGB(255, 170, 80))
                     end
                 end)
             end
@@ -978,85 +1138,104 @@ do
                 return nil
             end
 
-            local function ComputeMapSector(mapModel)
-                local spawns = mapModel:FindFirstChild('Spawns')
+            ComputeMapSector = function(mapModel, coinAreas)
+                local source = coinAreas or mapModel:FindFirstChild('Spawns')
 
-                if not spawns then
-                    return nil
+                if not source then
+                    return nil, 0
                 end
 
-                local points = {}
+                local samples = {}
+                local partCount = 0
 
-                local function addPart(part)
-                    local p = part.Position
+                local function addSample(px, pz, w)
+                    if px == px and pz == pz and w > 0 then
+                        local qx = math.floor(px * 10 + 0.5) / 10
+                        local qz = math.floor(pz * 10 + 0.5) / 10
 
-                    if p.X == p.X and p.Z == p.Z then
-                        local qx = math.floor(p.X * 10 + 0.5) / 10
-                        local qz = math.floor(p.Z * 10 + 0.5) / 10
-
-                        table.insert(points, {
+                        table.insert(samples, {
                             x = qx,
                             z = qz,
+                            w = w,
                         })
                     end
                 end
+                local function addPart(part)
+                    if coinAreas then
+                        local s = part.Size
 
-                if spawns:IsA('BasePart') then
-                    addPart(spawns)
+                        if s.X ~= s.X or s.Z ~= s.Z then
+                            return
+                        end
+
+                        local cf = part.CFrame
+                        local hw = s.X * 0.5
+                        local hd = s.Z * 0.5
+                        local qw = math.max(s.X * s.Z, 0.25) * 0.25
+
+                        partCount = partCount + 1
+
+                        local c1 = cf:PointToWorldSpace(Vector3.new(-hw, 0, -hd))
+                        local c2 = cf:PointToWorldSpace(Vector3.new(hw, 0, -hd))
+                        local c3 = cf:PointToWorldSpace(Vector3.new(-hw, 0, hd))
+                        local c4 = cf:PointToWorldSpace(Vector3.new(hw, 0, hd))
+
+                        addSample(c1.X, c1.Z, qw)
+                        addSample(c2.X, c2.Z, qw)
+                        addSample(c3.X, c3.Z, qw)
+                        addSample(c4.X, c4.Z, qw)
+                    else
+                        local p = part.Position
+
+                        partCount = partCount + 1
+
+                        addSample(p.X, p.Z, 1)
+                    end
                 end
 
-                for _, desc in ipairs(spawns:GetDescendants())do
+                if source:IsA('BasePart') then
+                    addPart(source)
+                end
+
+                for _, desc in ipairs(source:GetDescendants())do
                     if desc:IsA('BasePart') then
                         addPart(desc)
                     end
                 end
 
-                if #points < 2 then
-                    return nil
-                end
-
-                table.sort(points, function(a, b)
-                    if a.x ~= b.x then
-                        return a.x < b.x
-                    end
-
-                    return a.z < b.z
-                end)
-
-                local unique = {}
-
-                for _, pt in ipairs(points)do
-                    local prev = unique[#unique]
-
-                    if not prev or math.abs(pt.x - prev.x) > 0.05 or math.abs(pt.z - prev.z) > 0.05 then
-                        table.insert(unique, pt)
-                    end
-                end
-
-                local n = #unique
+                local n = #samples
 
                 if n < 2 then
-                    return nil
+                    return nil, partCount
                 end
 
-                local sumX, sumZ = 0, 0
+                local totalW = 0
+                local sumWX, sumWZ = 0, 0
 
-                for _, pt in ipairs(unique)do
-                    sumX = sumX + pt.x
-                    sumZ = sumZ + pt.z
+                for i = 1, n do
+                    local sp = samples[i]
+
+                    totalW = totalW + sp.w
+                    sumWX = sumWX + sp.w * sp.x
+                    sumWZ = sumWZ + sp.w * sp.z
                 end
 
-                local cx = sumX / n
-                local cz = sumZ / n
+                if totalW <= 0 then
+                    return nil, partCount
+                end
+
+                local cx = sumWX / totalW
+                local cz = sumWZ / totalW
                 local cxx, czz, cxz = 0, 0, 0
 
-                for _, pt in ipairs(unique)do
-                    local dx = pt.x - cx
-                    local dz = pt.z - cz
+                for i = 1, n do
+                    local sp = samples[i]
+                    local dx = sp.x - cx
+                    local dz = sp.z - cz
 
-                    cxx = cxx + dx * dx
-                    czz = czz + dz * dz
-                    cxz = cxz + dx * dz
+                    cxx = cxx + sp.w * dx * dx
+                    czz = czz + sp.w * dz * dz
+                    cxz = cxz + sp.w * dx * dz
                 end
 
                 local ax, az = 1, 0
@@ -1087,15 +1266,32 @@ do
                     ax, az = -ax, -az
                 end
 
-                local projections = table.create(n)
+                local pairsList = table.create(n)
 
                 for i = 1, n do
-                    local pt = unique[i]
+                    local sp = samples[i]
 
-                    projections[i] = (pt.x - cx) * ax + (pt.z - cz) * az
+                    pairsList[i] = {
+                        p = (sp.x - cx) * ax + (sp.z - cz) * az,
+                        w = sp.w,
+                    }
                 end
 
-                table.sort(projections)
+                table.sort(pairsList, function(a, b)
+                    return a.p < b.p
+                end)
+
+                local projections = table.create(n)
+                local cumWeights = table.create(n)
+                local prefix = 0
+
+                for i = 1, n do
+                    local item = pairsList[i]
+
+                    projections[i] = item.p
+                    cumWeights[i] = (prefix + item.w * 0.5) / totalW
+                    prefix = prefix + item.w
+                end
 
                 return {
                     centerX = cx,
@@ -1103,7 +1299,8 @@ do
                     axisX = ax,
                     axisZ = az,
                     projections = projections,
-                }
+                    cumWeights = cumWeights,
+                }, partCount
             end
 
             function MapTracker.GetMapSector()
@@ -1114,25 +1311,34 @@ do
                     return nil
                 end
 
-                CurrentMapSector = ComputeMapSector(CurrentMapInstance)
+                local coinAreas = FindCoinAreasContainer(CurrentMapInstance)
+                local sector = ComputeMapSector(CurrentMapInstance, coinAreas)
+
+                CurrentMapSector = sector
 
                 return CurrentMapSector
             end
 
             local function ComputeMapSafeY(map)
                 local minY = nil
-                local spawns = map:FindFirstChild('Spawns')
 
-                if spawns then
-                    if spawns:IsA('BasePart') then
-                        local p = spawns.Position
+                local function collectMinY(root)
+                    if not root then
+                        return
+                    end
+                    if root:IsA('BasePart') then
+                        local p = root.Position
 
                         if p.Y == p.Y then
-                            minY = p.Y - spawns.Size.Y / 2
+                            local y = p.Y - root.Size.Y / 2
+
+                            if not minY or y < minY then
+                                minY = y
+                            end
                         end
                     end
 
-                    for _, d in ipairs(spawns:GetDescendants())do
+                    for _, d in ipairs(root:GetDescendants())do
                         if d:IsA('BasePart') then
                             local p = d.Position
 
@@ -1146,6 +1352,10 @@ do
                         end
                     end
                 end
+
+                collectMinY(map:FindFirstChild('Spawns'))
+                collectMinY(FindCoinAreasContainer(map))
+
                 if not minY then
                     if map:IsA('Model') then
                         local ok, cf, size = pcall(function()
@@ -1401,6 +1611,16 @@ do
                     State.RegisterConnection(remConn)
                 end
 
+                local eagerCoinAreas = FindCoinAreasContainer(child)
+
+                if eagerCoinAreas then
+                    local sector = ComputeMapSector(child, eagerCoinAreas)
+
+                    if sector then
+                        CurrentMapSector = sector
+                    end
+                end
+
                 MapTracker.RecordMapSizeIfNew(child)
                 task.spawn(function()
                     local y = ComputeMapSafeY(child)
@@ -1422,8 +1642,9 @@ do
 
                 local container = child:FindFirstChild('CoinContainer')
                 local spawns = child:FindFirstChild('Spawns')
+                local coinAreas = FindCoinAreasContainer(child)
 
-                if container or spawns then
+                if container or spawns or coinAreas then
                     DisconnectCandidate(child)
                     RegisterMap(child, spawns, container)
 
@@ -1433,7 +1654,7 @@ do
                     candidateConnections[child] = {}
 
                     local addConn = child.ChildAdded:Connect(function(newChild)
-                        if newChild.Name == 'Spawns' or newChild.Name == 'CoinContainer' then
+                        if newChild.Name == 'Spawns' or newChild.Name == 'CoinContainer' or newChild.Name == 'CoinAreas' or newChild.Name == 'CoinSpawns' then
                             DisconnectCandidate(child)
 
                             if not State.IsTerminated and child.Parent == Workspace and CurrentMapInstance ~= child then
@@ -1460,13 +1681,15 @@ do
                     task.delay(15, function()
                         DisconnectCandidate(child)
 
-                        if not State.IsTerminated and CurrentMapInstance == nil and child and child.Parent == Workspace and not child:FindFirstChild('Spawns') and not child:FindFirstChild('CoinContainer') then
-                            local key = Config.NormalizeMapKey(child.Name)
+                        if not State.IsTerminated and CurrentMapInstance == nil and child and child.Parent == Workspace and not child:FindFirstChild('Spawns') and not child:FindFirstChild('CoinContainer') and not FindCoinAreasContainer(child) then
+                            local key = Config.ResolveMapKey(child.Name)
 
                             if key ~= '' and State.LastVoteMapKeys[key] and (os.clock() - State.LastVoteScanTime <= 90) then
-                                if Config.BlacklistMap(child.Name) then
-                                    print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", child.Name, Config.MAP_SIZES_FILE))
-                                    State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} Spawns)", child.Name), Color3.fromRGB(255, 170, 80))
+                                local voteName = ResolveVoteNameForMap(child.Name)
+
+                                if Config.BlacklistMap(child.Name, voteName) then
+                                    print(string.format("[MM2 AIO] \u{41a}\u{430}\u{440}\u{442}\u{430} '%s' \u{434}\u{43e}\u{431}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{430} \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} CoinAreas/Spawns). \u{421}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{43e} \u{432} %s", child.Name, Config.MAP_SIZES_FILE))
+                                    State.UpdateStatus(string.format("\u{411}\u{430}\u{437}\u{430} \u{43a}\u{430}\u{440}\u{442}: '%s' \u{432} \u{427}\u{421} (\u{43d}\u{435}\u{442} CoinAreas)", child.Name), Color3.fromRGB(255, 170, 80))
                                 end
                             end
                         end
@@ -2432,6 +2655,7 @@ do
                             return
                         end
 
+                        State.OnLoadingMap()
                         MapTracker.DoForceCheckMap()
                     end))
                 end
@@ -6162,7 +6386,8 @@ do
 
                 return mySlot, totalSlots, activeCount, doneCount, isHighestDoneUserId
             end
-            local function GetQuantile(sorted, t)
+            local function GetQuantile(sector, t)
+                local sorted = sector.projections
                 local count = #sorted
 
                 if count == 0 then
@@ -6172,7 +6397,38 @@ do
                     return sorted[1]
                 end
 
-                local pos = 1 + (count - 1) * math.clamp(t, 0, 1)
+                local weights = sector.cumWeights
+                local clamped = math.clamp(t, 0, 1)
+
+                if weights and #weights == count then
+                    if clamped <= weights[1] then
+                        return sorted[1]
+                    end
+                    if clamped >= weights[count] then
+                        return sorted[count]
+                    end
+
+                    for i = 2, count do
+                        local hiW = weights[i]
+
+                        if clamped <= hiW then
+                            local loW = weights[i - 1]
+                            local span = hiW - loW
+
+                            if span <= 1e-9 then
+                                return sorted[i]
+                            end
+
+                            local alpha = (clamped - loW) / span
+
+                            return sorted[i - 1] + (sorted[i] - sorted[i - 1]) * alpha
+                        end
+                    end
+
+                    return sorted[count]
+                end
+
+                local pos = 1 + (count - 1) * clamped
                 local lo = math.floor(pos)
                 local hi = math.ceil(pos)
 
@@ -6236,13 +6492,13 @@ do
 
                 if sector then
                     if mySlot > 1 then
-                        minProj = GetQuantile(sector.projections, (mySlot - 1) / totalSlots)
+                        minProj = GetQuantile(sector, (mySlot - 1) / totalSlots)
                     end
                     if mySlot < totalSlots then
-                        maxProj = GetQuantile(sector.projections, mySlot / totalSlots)
+                        maxProj = GetQuantile(sector, mySlot / totalSlots)
                     end
                     if isFirstCoin then
-                        firstCoinTargetProj = GetQuantile(sector.projections, (mySlot - 0.5) / totalSlots)
+                        firstCoinTargetProj = GetQuantile(sector, (mySlot - 0.5) / totalSlots)
                     end
                 end
 
@@ -7107,9 +7363,14 @@ do
                             if padPart then
                                 local textLabels = {}
                                 local mapNameLabel = nil
+                                local votesLabel = nil
                                 local container = voteInfoGui:FindFirstChild('Container')
                                 local directMapName = container and container:FindFirstChild('MapName')
+                                local directVotes = container and container:FindFirstChild('Votes')
 
+                                if directVotes and directVotes:IsA('TextLabel') then
+                                    votesLabel = directVotes
+                                end
                                 if directMapName and directMapName:IsA('TextLabel') then
                                     mapNameLabel = directMapName
 
@@ -7121,7 +7382,18 @@ do
 
                                             if desc.Name == 'MapName' and not mapNameLabel then
                                                 mapNameLabel = desc
+                                            elseif not votesLabel and (desc.Name == 'Votes' or string.find(string.lower(desc.Text), 'votes')) then
+                                                votesLabel = desc
                                             end
+                                        end
+                                    end
+                                end
+                                if not votesLabel then
+                                    for _, desc in ipairs(voteInfoGui:GetDescendants())do
+                                        if desc:IsA('TextLabel') and (desc.Name == 'Votes' or string.find(string.lower(desc.Text), 'votes')) then
+                                            votesLabel = desc
+
+                                            break
                                         end
                                     end
                                 end
@@ -7134,6 +7406,7 @@ do
                                     voteInfoGui = voteInfoGui,
                                     isLayerCollector = isLayerCollector,
                                     mapNameLabel = mapNameLabel,
+                                    votesLabel = votesLabel,
                                     textLabels = textLabels,
                                     tpCFrame = ComputePadCFrame(padPart),
                                 })
@@ -7235,14 +7508,102 @@ do
                     return math.huge, true
                 end
 
-                local key = Config.NormalizeMapKey(mapName)
-                local cachedArea = Config.MapSizesCache[key]
+                local cachedSpread = Config.GetMapSize(mapName)
 
-                if not cachedArea or cachedArea <= 0 then
+                if not cachedSpread or cachedSpread <= 0 then
                     return -1, false
                 end
 
-                return cachedArea, true
+                return cachedSpread, true
+            end
+            function AutoVote.CaptureVoteResults()
+                if not EnsureVotePadsCache() then
+                    return
+                end
+
+                State.LastVoteWinnerName = nil
+                State.LastVoteWinnerTime = os.clock()
+
+                table.clear(State.LastVoteSnapshotNames)
+
+                local entries = {}
+                local foundAny = false
+
+                for i = 1, #cachedPads do
+                    local entry = cachedPads[i]
+                    local voteInfoGui = entry.voteInfoGui
+
+                    if not voteInfoGui.Parent then
+                        continue
+                    end
+
+                    local mapName = nil
+                    local mapLbl = entry.mapNameLabel
+
+                    if mapLbl and mapLbl.Parent then
+                        local cleanText = string.gsub(mapLbl.Text, '^%s*(.-)%s*$', '%1')
+                        local lower = string.lower(cleanText)
+
+                        if cleanText ~= '' and lower ~= 'label' and not string.find(lower, 'votes') then
+                            mapName = cleanText
+                        end
+                    else
+                        local labels = entry.textLabels
+
+                        for j = 1, #labels do
+                            local desc = labels[j]
+
+                            if desc.Parent then
+                                local cleanText = string.gsub(desc.Text, '^%s*(.-)%s*$', '%1')
+                                local lower = string.lower(cleanText)
+
+                                if cleanText ~= '' and lower ~= 'label' and not string.find(lower, 'votes') then
+                                    mapName = cleanText
+
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    if mapName and mapName ~= '' then
+                        local votes = 0
+                        local vLbl = entry.votesLabel
+
+                        if vLbl and vLbl.Parent then
+                            local numStr = string.match(vLbl.Text, '%d+')
+
+                            if numStr then
+                                votes = tonumber(numStr) or 0
+                            end
+                        end
+
+                        table.insert(entries, {
+                            name = mapName,
+                            votes = votes,
+                        })
+
+                        local normKey = Config.NormalizeMapKey(mapName)
+
+                        if normKey ~= '' then
+                            State.LastVoteSnapshotNames[normKey] = mapName
+                            State.LastVoteMapKeys[normKey] = true
+                            foundAny = true
+                        end
+                    end
+                end
+
+                if foundAny then
+                    State.LastVoteScanTime = os.clock()
+                end
+                if #entries >= 2 then
+                    table.sort(entries, function(a, b)
+                        return a.votes > b.votes
+                    end)
+
+                    if entries[1].votes > entries[2].votes then
+                        State.LastVoteWinnerName = entries[1].name
+                    end
+                end
             end
             function AutoVote.ScanVotePads()
                 local currentMaps = {}
@@ -7305,11 +7666,18 @@ do
                 return currentMaps, sessionStr
             end
             function AutoVote.Init()
+                State.OnLoadingMap = AutoVote.CaptureVoteResults
+
                 State.RegisterCleanup(function()
+                    State.OnLoadingMap = function() end
+
                     ClearVotePadsCache()
                     table.clear(State.LastVoteMapKeys)
+                    table.clear(State.LastVoteSnapshotNames)
 
                     State.LastVoteScanTime = 0
+                    State.LastVoteWinnerName = nil
+                    State.LastVoteWinnerTime = 0
                 end)
                 task.spawn(function()
                     local wasVisible = false
