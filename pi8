@@ -1,7 +1,3 @@
--- Decrypted from autop.txt (MoonSec V3)
--- Work at a Pizza Place Autofarm (By: Sirekilla / Fixed By: 7sone)
--- Clean static audit: no webhooks, no IP loggers, no HttpGet, no loadstring.
-
 local env = (type(getgenv) == "function" and getgenv()) or _G
 local cloneref = (type(cloneref) == "function" and cloneref) or function(obj)
 	return obj
@@ -131,33 +127,6 @@ do
 			network = f
 			break
 		end
-	end
-
-	if getrawmetatable and not env._PizzaFarmCameraHooked then
-		local mt = getrawmetatable(game)
-		if setreadonly then
-			setreadonly(mt, false)
-		elseif make_writeable then
-			make_writeable(mt)
-		end
-
-		local old__newindex = mt.__newindex
-		if newcclosure then
-			mt.__newindex = newcclosure(function(t, k, v)
-				if t == workspace.CurrentCamera and tostring(getfenv(2).script) == "LocalMain" then
-					return
-				end
-				return old__newindex(t, k, v)
-			end)
-		else
-			mt.__newindex = function(t, k, v)
-				if t == workspace.CurrentCamera and tostring(getfenv(2).script) == "LocalMain" then
-					return
-				end
-				return old__newindex(t, k, v)
-			end
-		end
-		env._PizzaFarmCameraHooked = true
 	end
 
 	local realignFolder = workspace:FindFirstChild("Main") and workspace.Main:FindFirstChild("RealignCamera")
