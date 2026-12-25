@@ -16,27 +16,6 @@ local okVim, vim = pcall(function()
 end)
 local VirtualInputManager = okVim and vim or nil
 
-local Players = cloneref(game:GetService("Players"))
-local player = Players.LocalPlayer
-
-local function getGuiParent()
-	if type(gethui) == "function" then
-		local ok, ui = pcall(gethui)
-		if ok and ui then
-			return ui
-		end
-	end
-	local okCore, coreGui = pcall(function()
-		return cloneref(game:GetService("CoreGui"))
-	end)
-	if okCore and coreGui then
-		return coreGui
-	end
-	return player:WaitForChild("PlayerGui")
-end
-
-local guiParent = getGuiParent()
-
 local function disconnectAll()
 	if type(env._PizzaFarmConns) == "table" then
 		for i = #env._PizzaFarmConns, 1, -1 do
@@ -63,19 +42,9 @@ end
 
 local wasRunning = env.Mainloop and true or false
 if env.Mainloop or env._PizzaFarmConns then
-	pcall(function()
-		local existing = guiParent and guiParent:FindFirstChild("Farm")
-		if existing then
-			existing:Destroy()
-		end
-	end)
-	pcall(function()
-		local coreGui = game:GetService("CoreGui")
-		local existing = coreGui and coreGui:FindFirstChild("Farm")
-		if existing then
-			existing:Destroy()
-		end
-	end)
+	if game.CoreGui:FindFirstChild("Farm") then
+		game.CoreGui.Farm:Destroy()
+	end
 	disconnectAll()
 	env.Mainloop = false
 	env.StartRefil = false
@@ -84,6 +53,21 @@ if env.Mainloop or env._PizzaFarmConns then
 	end
 end
 env._PizzaFarmConns = {}
+
+local getregFn = getreg or (debug and debug.getregistry)
+if not getregFn then
+	pcall(function()
+		workspace.MessageService.Dialog.Dialog:Fire(
+			"Error",
+			"Your Exploit Doesn't Support This Script",
+			"Ok",
+			"Bruh",
+			true,
+			true
+		)
+	end)
+	return
+end
 
 local settings = {
 	refill_at = 30,
@@ -122,162 +106,58 @@ if readfile then
 end
 
 if getconnections then
-	pcall(function()
-		for _, c in next, getconnections(game:GetService("ScriptContext").Error) do
-			if type(c.Disable) == "function" then
-				pcall(function()
-					c:Disable()
-				end)
-			end
-		end
-	end)
+	for _, c in next, getconnections(game:GetService("ScriptContext").Error) do
+		c:Disable()
+	end
 end
 
+local Players = cloneref(game:GetService("Players"))
+local player = Players.LocalPlayer
 local fpc = game.FindFirstChild
 local rng = Random.new()
 local network, character, root, humanoid
 local walkSpeedConn
 
-local setIdentity = setthreadidentity or setidentity or set_thread_identity or (syn and syn.set_thread_identity)
-local getIdentity = getthreadidentity or getidentity or get_thread_identity or (syn and syn.get_thread_identity)
-
-local function safeRequire(moduleScript)
-	if not moduleScript then
-		return false, "module is nil"
-	end
-	local prevId
-	if type(setIdentity) == "function" then
-		if type(getIdentity) == "function" then
-			local okId, id = pcall(getIdentity)
-			if okId and type(id) == "number" then
-				prevId = id
-			end
-		end
-		pcall(setIdentity, 2)
-	end
-	local ok, res = pcall(require, moduleScript)
-	if prevId and type(setIdentity) == "function" then
-		pcall(setIdentity, prevId)
-	end
-	return ok, res
-end
-
 local UtilityModule
+pcall(function()
+	UtilityModule = require(ReplicatedStorage.LibraryFolder.Utilities.Utility)
+end)
+
 do
-	local lib = ReplicatedStorage:FindFirstChild("LibraryFolder")
-	local utils = lib and lib:FindFirstChild("Utilities")
-	local utilMod = utils and utils:FindFirstChild("Utility")
-	if utilMod then
-		local ok, mod = safeRequire(utilMod)
-		if ok then
-			UtilityModule = mod
+	local reg = getregFn()
+	for i = 1, #reg do
+		local f = reg[i]
+		if type(f) == "table" and rawget(f, "FireServer") and rawget(f, "BindEvents") then
+			network = f
+			break
 		end
 	end
-end
-
-local function isNetworkTable(tbl)
-	return type(tbl) == "table" and rawget(tbl, "FireServer") ~= nil and rawget(tbl, "BindEvents") ~= nil
-end
-
-local function findNetwork()
-	local lastNetErr = nil
-
-	local libFolder = ReplicatedStorage:FindFirstChild("LibraryFolder")
-	local netMod = libFolder and libFolder:FindFirstChild("Network")
-	if netMod and netMod:IsA("ModuleScript") then
-		local okReq, res = safeRequire(netMod)
-		if okReq and isNetworkTable(res) then
-			return res, nil
-		elseif not okReq then
-			lastNetErr = tostring(res)
-		end
-	end
-
-	local okFirst, replicatedFirst = pcall(function()
-		return cloneref(game:GetService("ReplicatedFirst"))
-	end)
-	local containers = {
-		ReplicatedStorage,
-		okFirst and replicatedFirst or nil,
-		player and player:FindFirstChild("PlayerScripts") or nil,
-	}
-	for _, container in ipairs(containers) do
-		if container then
-			local okDesc, descendants = pcall(function()
-				return container:GetDescendants()
-			end)
-			if okDesc and type(descendants) == "table" then
-				for _, obj in ipairs(descendants) do
-					if obj ~= netMod and obj:IsA("ModuleScript") and string.find(string.lower(obj.Name), "network", 1, true) then
-						local okReq, res = safeRequire(obj)
-						if okReq and isNetworkTable(res) then
-							return res, nil
-						elseif not okReq and not lastNetErr then
-							lastNetErr = tostring(res)
-						end
-					end
-				end
-			end
-		end
-	end
-
-	local getregFn = getreg or (debug and debug.getregistry)
-	if type(getregFn) == "function" then
-		local okReg, reg = pcall(getregFn)
-		if okReg and type(reg) == "table" then
-			for _, v in pairs(reg) do
-				if isNetworkTable(v) then
-					return v, nil
-				end
-			end
-		end
-	end
-
-	if type(getgc) == "function" then
-		local okGc, gc = pcall(getgc, true)
-		if okGc and type(gc) == "table" then
-			for _, v in pairs(gc) do
-				if isNetworkTable(v) then
-					return v, nil
-				end
-			end
-		end
-	end
-
-	return nil, lastNetErr
-end
-
-local netErr
-do
-	network, netErr = findNetwork()
 
 	if getrawmetatable and not env._PizzaFarmCameraHooked then
-		pcall(function()
-			local mt = getrawmetatable(game)
-			if type(mt) ~= "table" then
-				return
-			end
-			if setreadonly then
-				setreadonly(mt, false)
-			elseif make_writeable then
-				make_writeable(mt)
-			end
+		local mt = getrawmetatable(game)
+		if setreadonly then
+			setreadonly(mt, false)
+		elseif make_writeable then
+			make_writeable(mt)
+		end
 
-			local old__newindex = mt.__newindex
-			local hook = function(t, k, v)
-				local okEnv, fenv = pcall(getfenv, 2)
-				if t == workspace.CurrentCamera and okEnv and type(fenv) == "table" and tostring(fenv.script) == "LocalMain" then
+		local old__newindex = mt.__newindex
+		if newcclosure then
+			mt.__newindex = newcclosure(function(t, k, v)
+				if t == workspace.CurrentCamera and tostring(getfenv(2).script) == "LocalMain" then
+					return
+				end
+				return old__newindex(t, k, v)
+			end)
+		else
+			mt.__newindex = function(t, k, v)
+				if t == workspace.CurrentCamera and tostring(getfenv(2).script) == "LocalMain" then
 					return
 				end
 				return old__newindex(t, k, v)
 			end
-			if newcclosure then
-				mt.__newindex = newcclosure(hook)
-			else
-				mt.__newindex = hook
-			end
-			env._PizzaFarmCameraHooked = true
-		end)
+		end
+		env._PizzaFarmCameraHooked = true
 	end
 
 	local realignFolder = workspace:FindFirstChild("Main") and workspace.Main:FindFirstChild("RealignCamera")
@@ -290,27 +170,7 @@ do
 	end
 end
 
-if not network then
-	warn(string.format(
-		"[PizzaFarm] Network not found | setId=%s getreg=%s getgc=%s err=%s",
-		tostring(type(setIdentity) == "function"),
-		tostring(type(getreg or (debug and debug.getregistry)) == "function"),
-		tostring(type(getgc) == "function"),
-		tostring(netErr)
-	))
-	pcall(function()
-		workspace.MessageService.Dialog.Dialog:Fire(
-			"Error",
-			"Failed to find game Network (unsupported executor)",
-			"Ok",
-			"Bruh",
-			true,
-			true
-		)
-	end)
-	disconnectAll()
-	return
-end
+assert(network, "failed to find network")
 
 function Create(class, parent, props)
 	local new = Instance.new(class)
@@ -321,7 +181,7 @@ function Create(class, parent, props)
 	return new
 end
 
-gui = Create("ScreenGui", guiParent, {
+gui = Create("ScreenGui", game.CoreGui, {
 	Name = "Farm",
 	ZIndexBehavior = "Sibling",
 })
@@ -1390,19 +1250,17 @@ local function tryCollectPaycheck()
 		return
 	end
 	lastPaycheckTick = tick()
-	local clicked = false
-	if firesignal then
-		clicked = pcall(firesignal, cashOut.MouseButton1Click)
-	end
-	if not clicked and VirtualInputManager then
-		pcall(function()
+	pcall(function()
+		if firesignal then
+			firesignal(cashOut.MouseButton1Click)
+		elseif VirtualInputManager then
 			local inset = GuiService:GetGuiInset()
 			local center = cashOut.AbsolutePosition + cashOut.AbsoluteSize * 0.5 + Vector2.new(0, inset.Y)
 			VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 1)
 			task.wait(0.05)
 			VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 1)
-		end)
-	end
+		end
+	end)
 end
 
 local function onCharacterAdded(char)
@@ -1791,20 +1649,11 @@ while env.Mainloop do
 				delde = true
 				smoothTP(target.Position + Vector3.new(0, 2, 0))
 				task.wait(0.1)
-				local touched = false
 				if firetouchinterest and root and root.Parent then
-					touched = pcall(function()
-						firetouchinterest(target, root, 0)
-						firetouchinterest(target, root, 1)
-					end)
+					firetouchinterest(target, root, 0)
+					firetouchinterest(target, root, 1)
 				end
-				task.wait(0.1)
-				if (not touched or (del and del.Parent == character)) and root and root.Parent and target and target.Parent then
-					pcall(function()
-						root.CFrame = target.CFrame
-					end)
-				end
-				task.wait(0.1)
+				task.wait(0.2)
 				if del == nil or del.Parent ~= character then
 					del = nil
 					delde = false
