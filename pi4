@@ -11,10 +11,9 @@ local firesignal = type(firesignal) == "function" and firesignal or nil
 
 local ReplicatedStorage = cloneref(game:GetService("ReplicatedStorage"))
 local GuiService = cloneref(game:GetService("GuiService"))
-local okVim, vim = pcall(function()
+local VirtualInputManager = select(2, pcall(function()
 	return cloneref(game:GetService("VirtualInputManager"))
-end)
-local VirtualInputManager = okVim and vim or nil
+end))
 
 local function disconnectAll()
 	if type(env._PizzaFarmConns) == "table" then
@@ -894,29 +893,6 @@ for name in pairs(supplyCounts) do
 	end))
 end
 
-local function getCustomerCorrectDialog(c)
-	local head = fpc(c, "Head")
-	local dialogObj = head and fpc(head, "Dialog")
-	local correct = dialogObj and fpc(dialogObj, "Correct")
-	if correct then
-		local ok, rd = pcall(function()
-			return correct.ResponseDialog
-		end)
-		return correct, (ok and type(rd) == "string" and rd) or ""
-	end
-	local rightOrderObj = fpc(c, "RightOrder")
-	local roTarget = rightOrderObj and rightOrderObj.Value
-	if typeof(roTarget) == "Instance" then
-		local ok, rd = pcall(function()
-			return roTarget.ResponseDialog
-		end)
-		if ok and type(rd) == "string" and rd ~= "" then
-			return roTarget, rd
-		end
-	end
-	return nil, ""
-end
-
 local function FindFirstCustomer()
 	local x2, normal
 	local children = workspace.Customers:GetChildren()
@@ -925,8 +901,9 @@ local function FindFirstCustomer()
 		local head = fpc(c, "Head")
 		local hum = fpc(c, "Humanoid")
 		if head and hum and head.CFrame.Z < 102 then
-			local correct = getCustomerCorrectDialog(c)
-			if correct and ((hum.SeatPart and hum.SeatPart.Anchored) or (hum.SeatPart == nil and (head.Velocity.Z ^ 2) ^ 0.5 < 0.0001)) then
+			local dialogObj = fpc(head, "Dialog")
+			local hasOrder = (dialogObj and fpc(dialogObj, "Correct")) or fpc(c, "RightOrder")
+			if hasOrder and ((hum.SeatPart and hum.SeatPart.Anchored) or (hum.SeatPart == nil and (head.Velocity.Z ^ 2) ^ 0.5 < 0.0001)) then
 				if fpc(head, "X10") then
 					return c
 				elseif not x2 and fpc(head, "X2") then
@@ -1116,19 +1093,17 @@ local function FindFirstDeliveryBox()
 	local children = workspace:GetChildren()
 	for i = 1, #children do
 		local v = children[i]
-		if v.ClassName == "Tool" and (fpc(v, "House") or fpc(v, "PlayerCustomer")) and fpc(v, "Handle") and fpc(v, "Order") and v.Order.Value:match("%a") then
+		if v.ClassName == "Tool" and v.Name:match("^%u%d$") and (fpc(v, "House") or fpc(v, "PlayerCustomer")) and fpc(v, "Handle") and fpc(v, "Order") and v.Order.Value:match("%a") then
 			local pc = fpc(v, "PlayerCustomer")
 			if pc and pc.Value == player then
 				continue
 			end
-			if v.Name:match("^%u%d$") or (pc and pc.Value) then
-				if fpc(v.Handle, "X10") then
-					return v
-				elseif not x2Tool and fpc(v.Handle, "X2") then
-					x2Tool = v
-				elseif not normalTool then
-					normalTool = v
-				end
+			if fpc(v.Handle, "X10") then
+				return v
+			elseif not x2Tool and fpc(v.Handle, "X2") then
+				x2Tool = v
+			elseif not normalTool then
+				normalTool = v
 			end
 		end
 	end
@@ -1208,8 +1183,9 @@ local function getPaycheckButton()
 	if not pgui then
 		return nil
 	end
-	local guiTop = fpc(pgui, "GuiTop")
-	local paycheck = guiTop and fpc(guiTop, "Paycheck")
+	local mainGui = fpc(pgui, "MainGui")
+	local notifications = mainGui and fpc(mainGui, "Notifications")
+	local paycheck = notifications and fpc(notifications, "Paycheck")
 	local cashOut = paycheck and fpc(paycheck, "CashOut")
 	if cashOut and cashOut:IsA("GuiButton") then
 		return cashOut
@@ -1320,7 +1296,10 @@ while env.Mainloop do
 	if doCashier then
 		local c = FindFirstCustomer()
 		if c then
-			local correct, dialog = getCustomerCorrectDialog(c)
+			local head = fpc(c, "Head")
+			local dialogObj = head and fpc(head, "Dialog")
+			local correct = dialogObj and fpc(dialogObj, "Correct")
+			local dialog = (correct and correct.ResponseDialog) or ""
 			local rootMoved = false
 			if (root.Position - Vector3.new(46.34, 3.8, 82.02)).magnitude > 9 then
 				rootMoved = true
@@ -1338,6 +1317,25 @@ while env.Mainloop do
 					order = "SausagePizza"
 				elseif dialog:find("cheese", 1, true) then
 					order = "CheesePizza"
+				end
+			else
+				local rightOrderObj = fpc(c, "RightOrder")
+				if rightOrderObj then
+					local roVal = tostring(rightOrderObj.Value)
+					if roVal == "PepperoniPizza" or roVal == "SausagePizza" or roVal == "CheesePizza" or roVal == "MountainDew" then
+						order = roVal
+					else
+						local roLower = roVal:lower()
+						if roLower:find("pepperoni", 1, true) then
+							order = "PepperoniPizza"
+						elseif roLower:find("sausage", 1, true) then
+							order = "SausagePizza"
+						elseif roLower:find("cheese", 1, true) then
+							order = "CheesePizza"
+						elseif roLower:find("dew", 1, true) then
+							order = "MountainDew"
+						end
+					end
 				end
 			end
 			network:FireServer("OrderComplete", c, order, workspace.Register3)
@@ -1624,10 +1622,6 @@ while env.Mainloop do
 
 	-- Delivery
 	if doDelivery then
-		if del and (del.Parent == nil or (delde and del.Parent ~= character)) then
-			del = nil
-			delde = false
-		end
 		local newDel = FindFirstDeliveryBox()
 		if del == nil and newDel then
 			del = newDel
