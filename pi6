@@ -138,16 +138,61 @@ local rng = Random.new()
 local network, character, root, humanoid
 local walkSpeedConn
 
+local setIdentity = setthreadidentity or setidentity or set_thread_identity or (syn and syn.set_thread_identity)
+local getIdentity = getthreadidentity or getidentity or get_thread_identity or (syn and syn.get_thread_identity)
+
+local function safeRequire(moduleScript)
+	if not moduleScript then
+		return false, "module is nil"
+	end
+	local prevId
+	if type(setIdentity) == "function" then
+		if type(getIdentity) == "function" then
+			local okId, id = pcall(getIdentity)
+			if okId and type(id) == "number" then
+				prevId = id
+			end
+		end
+		pcall(setIdentity, 2)
+	end
+	local ok, res = pcall(require, moduleScript)
+	if prevId and type(setIdentity) == "function" then
+		pcall(setIdentity, prevId)
+	end
+	return ok, res
+end
+
 local UtilityModule
-pcall(function()
-	UtilityModule = require(ReplicatedStorage.LibraryFolder.Utilities.Utility)
-end)
+do
+	local lib = ReplicatedStorage:FindFirstChild("LibraryFolder")
+	local utils = lib and lib:FindFirstChild("Utilities")
+	local utilMod = utils and utils:FindFirstChild("Utility")
+	if utilMod then
+		local ok, mod = safeRequire(utilMod)
+		if ok then
+			UtilityModule = mod
+		end
+	end
+end
 
 local function isNetworkTable(tbl)
 	return type(tbl) == "table" and rawget(tbl, "FireServer") ~= nil and rawget(tbl, "BindEvents") ~= nil
 end
 
 local function findNetwork()
+	local lastNetErr = nil
+
+	local libFolder = ReplicatedStorage:FindFirstChild("LibraryFolder")
+	local netMod = libFolder and libFolder:FindFirstChild("Network")
+	if netMod and netMod:IsA("ModuleScript") then
+		local okReq, res = safeRequire(netMod)
+		if okReq and isNetworkTable(res) then
+			return res, nil
+		elseif not okReq then
+			lastNetErr = tostring(res)
+		end
+	end
+
 	local okFirst, replicatedFirst = pcall(function()
 		return cloneref(game:GetService("ReplicatedFirst"))
 	end)
@@ -163,10 +208,12 @@ local function findNetwork()
 			end)
 			if okDesc and type(descendants) == "table" then
 				for _, obj in ipairs(descendants) do
-					if obj:IsA("ModuleScript") and string.find(string.lower(obj.Name), "network", 1, true) then
-						local okReq, res = pcall(require, obj)
+					if obj ~= netMod and obj:IsA("ModuleScript") and string.find(string.lower(obj.Name), "network", 1, true) then
+						local okReq, res = safeRequire(obj)
 						if okReq and isNetworkTable(res) then
-							return res
+							return res, nil
+						elseif not okReq and not lastNetErr then
+							lastNetErr = tostring(res)
 						end
 					end
 				end
@@ -180,7 +227,7 @@ local function findNetwork()
 		if okReg and type(reg) == "table" then
 			for _, v in pairs(reg) do
 				if isNetworkTable(v) then
-					return v
+					return v, nil
 				end
 			end
 		end
@@ -191,34 +238,18 @@ local function findNetwork()
 		if okGc and type(gc) == "table" then
 			for _, v in pairs(gc) do
 				if isNetworkTable(v) then
-					return v
+					return v, nil
 				end
 			end
 		end
 	end
 
-	local libFolder = ReplicatedStorage:FindFirstChild("LibraryFolder")
-	if libFolder then
-		local okDesc, descendants = pcall(function()
-			return libFolder:GetDescendants()
-		end)
-		if okDesc and type(descendants) == "table" then
-			for _, obj in ipairs(descendants) do
-				if obj:IsA("ModuleScript") then
-					local okReq, res = pcall(require, obj)
-					if okReq and isNetworkTable(res) then
-						return res
-					end
-				end
-			end
-		end
-	end
-
-	return nil
+	return nil, lastNetErr
 end
 
+local netErr
 do
-	network = findNetwork()
+	network, netErr = findNetwork()
 
 	if getrawmetatable and not env._PizzaFarmCameraHooked then
 		pcall(function()
@@ -260,6 +291,13 @@ do
 end
 
 if not network then
+	warn(string.format(
+		"[PizzaFarm] Network not found | setId=%s getreg=%s getgc=%s err=%s",
+		tostring(type(setIdentity) == "function"),
+		tostring(type(getreg or (debug and debug.getregistry)) == "function"),
+		tostring(type(getgc) == "function"),
+		tostring(netErr)
+	))
 	pcall(function()
 		workspace.MessageService.Dialog.Dialog:Fire(
 			"Error",
