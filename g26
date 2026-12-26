@@ -7014,10 +7014,10 @@ do
                             end
                         end
                     end
-                    if distance < 2 then
-                        bv.Velocity = Vector3.zero
-                        hrp.AssemblyLinearVelocity = Vector3.zero
 
+                    local pickupRadius = math.max(2, math.min(SETTINGS.Speed * stepDt * 0.65, 4.5))
+
+                    if distance < pickupRadius then
                         local touchFn = cachedTouchFn or firetouchtransmitter or firetouchinterest or (syn and syn.firetouchinterest)
                         local touchPart = char:FindFirstChild('Head') or hrp
 
@@ -7031,6 +7031,26 @@ do
                                     touchFn(hrp, targetCoin, 1)
                                 end
                             end)
+                        end
+
+                        local nextCoin = AutoFarm.GetNearestCoin(false)
+
+                        if nextCoin and nextCoin:IsA('BasePart') then
+                            local curPos = hrp.Position
+                            local nextFinal = (nextCoin).Position - Vector3.new(0, underfloorOffset, 0)
+                            local nextDelta = nextFinal - curPos
+                            local nextDist = nextDelta.Magnitude
+
+                            if nextDist > 0.1 then
+                                bv.Velocity = (nextDelta / nextDist) * SETTINGS.Speed
+
+                                local nextLook = Vector3.new(nextFinal.X, curPos.Y, nextFinal.Z)
+
+                                if (nextLook - curPos).Magnitude > 0.1 then
+                                    bg.CFrame = CFrame.new(curPos, nextLook) * CFrame.Angles(math.rad(
+-90), 0, 0)
+                                end
+                            end
                         end
 
                         local waitStart = os.clock()
@@ -7049,9 +7069,7 @@ do
                         return true, false
                     end
 
-                    local approachSpeed = math.min(SETTINGS.Speed, math.max(distance / stepDt, 4))
-
-                    bv.Velocity = (delta / distance) * approachSpeed
+                    bv.Velocity = (delta / distance) * SETTINGS.Speed
 
                     local dt = RunService.Heartbeat:Wait()
 
