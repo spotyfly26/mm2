@@ -155,6 +155,55 @@ do
 
                 if typeof(wf) == 'function' then
                     pcall(function()
+                        local savePath = Config.EnsureConfigFolder() and Config.MAP_SIZES_FILE or Config.LEGACY_MAP_SIZES_FILE
+                        local isf = isfile or (syn and syn.isfile)
+                        local rf = readfile or (syn and syn.readfile)
+
+                        if typeof(isf) == 'function' and typeof(rf) == 'function' then
+                            local existsOk, exists = pcall(isf, savePath)
+
+                            if existsOk and exists then
+                                local readOk, content = pcall(rf, savePath)
+
+                                if readOk and typeof(content) == 'string' and content ~= '' then
+                                    local decodeOk, diskData = pcall(function()
+                                        return HttpService:JSONDecode(content)
+                                    end)
+
+                                    if decodeOk and typeof(diskData) == 'table' and diskData[Config.MAP_SCHEMA_KEY] == 1 then
+                                        local diskAliases = diskData[Config.MAP_ALIASES_KEY]
+
+                                        if typeof(diskAliases) == 'table' then
+                                            for wsKey, voteKey in pairs(diskAliases)do
+                                                if typeof(wsKey) == 'string' and typeof(voteKey) == 'string' then
+                                                    local normWs = Config.NormalizeMapKey(wsKey)
+                                                    local normVote = Config.NormalizeMapKey(voteKey)
+
+                                                    if normWs ~= '' and normVote ~= '' and normWs ~= normVote and Config.MapAliasesCache[normWs] == nil then
+                                                        Config.MapAliasesCache[normWs] = normVote
+                                                    end
+                                                end
+                                            end
+                                        end
+
+                                        for k, v in pairs(diskData)do
+                                            if typeof(k) == 'string' and string.sub(k, 1, 1) ~= '_' and typeof(v) == 'number' and v == v then
+                                                local normKey = Config.NormalizeMapKey(k)
+
+                                                if normKey ~= '' and Config.MapSizesCache[normKey] == nil then
+                                                    if v > 0 then
+                                                        Config.MapSizesCache[normKey] = math.floor(v + 0.5)
+                                                    elseif v == Config.MAP_BLACKLIST_VALUE then
+                                                        Config.MapSizesCache[normKey] = Config.MAP_BLACKLIST_VALUE
+                                                    end
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+
                         local aliasesCopy = {}
 
                         for wsKey, voteKey in pairs(Config.MapAliasesCache)do
@@ -171,7 +220,6 @@ do
                         end
 
                         local jsonStr = HttpService:JSONEncode(toSave)
-                        local savePath = Config.EnsureConfigFolder() and Config.MAP_SIZES_FILE or Config.LEGACY_MAP_SIZES_FILE
 
                         wf(savePath, jsonStr)
                     end)
@@ -525,6 +573,12 @@ do
             State.isTeleporting = false
             State.RejoinPending = false
             State.RejoinStartTime = os.clock()
+            State.LastFarmActivityTime = os.clock()
+
+            function State.MarkFarmActivity()
+                State.LastFarmActivityTime = os.clock()
+            end
+
             State.isVotingNoclip = false
             State.safeNoclipUntil = 0
 
@@ -565,7 +619,9 @@ do
             function State.ChangeState(newState)
                 State.CurrentState = newState
 
-                if newState == State.WaitingForRound then
+                if newState == State.Action then
+                    State.MarkFarmActivity()
+                elseif newState == State.WaitingForRound then
                     State.BagCoinCount = 0
                     State.ActiveCurrencyName = '\u{2014}'
                 end
@@ -722,6 +778,7 @@ do
                 State.DoRejoin = function(_reason, _isManual, _targetMode) end
                 State.OnCoinContainerReady = function(_container) end
                 State.OnMapCleanup = function() end
+                State.OnLoadingMap = function() end
             end
 
             return State
@@ -1087,6 +1144,7 @@ do
                 DisconnectCandidate(child)
 
                 if CurrentMapInstance == child then
+                    State.MarkFarmActivity()
                     DisconnectCurrentMapListeners()
 
                     CurrentMapInstance = nil
@@ -1497,6 +1555,7 @@ do
                     return
                 end
 
+                State.MarkFarmActivity()
                 DisconnectCurrentMapListeners()
 
                 CurrentMapInstance = child
@@ -2215,10 +2274,15 @@ do
             local function SetupProfileDataWatcher()
                 task.spawn(function()
                     local rs = State.ReplicatedStorage
-                    local remotes = rs:FindFirstChild('Remotes')
-                    local inv = remotes and remotes:FindFirstChild('Inventory')
+                    local remotes = rs:FindFirstChild('Remotes') or rs:WaitForChild('Remotes', 15)
 
-                    if not inv then
+                    if not remotes or State.IsTerminated then
+                        return
+                    end
+
+                    local inv = remotes:FindFirstChild('Inventory') or remotes:WaitForChild('Inventory', 10)
+
+                    if not inv or State.IsTerminated then
                         return
                     end
 
@@ -2609,6 +2673,7 @@ do
                             return
                         end
 
+                        State.MarkFarmActivity()
                         MapTracker.DoForceCheckMap()
 
                         if role then
@@ -2655,6 +2720,7 @@ do
                             return
                         end
 
+                        State.MarkFarmActivity()
                         State.OnLoadingMap()
                         MapTracker.DoForceCheckMap()
                     end))
@@ -2668,6 +2734,8 @@ do
                         if State.IsTerminated then
                             return
                         end
+
+                        State.MarkFarmActivity()
 
                         currentAssassinTargetName = nil
                         currentAssassinTargetUserId = nil
@@ -2685,6 +2753,7 @@ do
                             return
                         end
 
+                        State.MarkFarmActivity()
                         MapTracker.DoForceCheckMap()
                         ApplyPlayerDataTable(playersData, false)
                     end))
@@ -2700,6 +2769,7 @@ do
                             return
                         end
 
+                        State.MarkFarmActivity()
                         MapTracker.DoForceCheckMap()
                         GameUiTracker.OnCoinsStarted(bagsData)
 
@@ -2721,6 +2791,7 @@ do
                             return
                         end
 
+                        State.MarkFarmActivity()
                         GameUiTracker.OnCoinCollected(currencyName, currentCount, maxLimit)
                     end))
                 end
@@ -2734,6 +2805,7 @@ do
                             return
                         end
 
+                        State.MarkFarmActivity()
                         table.clear(PlayerAliveCache)
                         table.clear(PlayerRolesCache)
 
@@ -3515,9 +3587,9 @@ do
 
                 return aliveCount, aliveEnemies
             end
-            local function FindRemainingAlivePlayer()
+            local function FindRemainingAlivePlayer(excludeTwins)
                 for _, plr in ipairs(Players:GetPlayers())do
-                    if plr ~= LocalPlayer and Network.IsPlayerActuallyAlive(plr) then
+                    if plr ~= LocalPlayer and (not excludeTwins or not Network.IsTwinPlayer(plr)) and Network.IsPlayerActuallyAlive(plr) then
                         return plr
                     end
                 end
@@ -3536,6 +3608,35 @@ do
                 end
 
                 return list
+            end
+
+            local cachedKnifeTool = nil
+            local cachedStabEvent = nil
+            local cachedTouchEvent = nil
+
+            local function GetKnifeRemotes(knife)
+                if knife == cachedKnifeTool and cachedStabEvent and cachedStabEvent.Parent and cachedTouchEvent and cachedTouchEvent.Parent then
+                    return cachedStabEvent, cachedTouchEvent
+                end
+
+                local events = knife:FindFirstChild('Events')
+                local stabEvent = events and (events:FindFirstChild('KnifeStabbed'))
+                local touchEvent = events and (events:FindFirstChild('HandleTouched'))
+
+                if stabEvent and touchEvent then
+                    cachedKnifeTool = knife
+                    cachedStabEvent = stabEvent
+                    cachedTouchEvent = touchEvent
+
+                    return stabEvent, touchEvent
+                end
+                if knife == cachedKnifeTool then
+                    cachedKnifeTool = nil
+                    cachedStabEvent = nil
+                    cachedTouchEvent = nil
+                end
+
+                return nil, nil
             end
 
             function Combat.TurboKill(targetPlayer, knife)
@@ -3560,9 +3661,7 @@ do
                     end)
                 end
 
-                local events = knife:FindFirstChild('Events')
-                local stabEvent = events and (events:FindFirstChild('KnifeStabbed'))
-                local touchEvent = events and (events:FindFirstChild('HandleTouched'))
+                local stabEvent, touchEvent = GetKnifeRemotes(knife)
 
                 if stabEvent and touchEvent then
                     pcall(function()
@@ -3597,6 +3696,94 @@ do
             local killChainActive = false
             local allowAutoEquipKnife = false
 
+            local function WaitForKnifeReactive(timeoutSec, shouldContinue)
+                local immediate = Combat.InspectAndEquipKnife()
+
+                if immediate then
+                    return immediate
+                end
+
+                local wake = Instance.new('BindableEvent')
+                local done = false
+                local conns = {}
+                local result = nil
+
+                local function triggerWake()
+                    if not done then
+                        pcall(function()
+                            wake:Fire()
+                        end)
+                    end
+                end
+
+                local backpack = LocalPlayer:FindFirstChildOfClass('Backpack') or LocalPlayer:FindFirstChild('Backpack')
+
+                if backpack then
+                    table.insert(conns, backpack.ChildAdded:Connect(function(
+                        child
+                    )
+                        if IsKnifeTool(child) then
+                            triggerWake()
+                        end
+                    end))
+                end
+
+                local char = LocalPlayer.Character or rt:Character()
+
+                if char then
+                    table.insert(conns, char.ChildAdded:Connect(function(child)
+                        if IsKnifeTool(child) then
+                            triggerWake()
+                        end
+                    end))
+                end
+
+                local giveWeaponEvent = Network.FindRemoteEvent('GiveWeapon')
+
+                if giveWeaponEvent then
+                    table.insert(conns, giveWeaponEvent.OnClientEvent:Connect(triggerWake))
+                end
+
+                task.spawn(function()
+                    while not done do
+                        task.wait(0.25)
+
+                        if not done then
+                            triggerWake()
+                        end
+                    end
+                end)
+                pcall(function()
+                    local startClock = os.clock()
+
+                    while not done and (os.clock() - startClock < timeoutSec) and shouldContinue() do
+                        result = Combat.InspectAndEquipKnife()
+
+                        if result then
+                            break
+                        end
+
+                        wake.Event:Wait()
+                    end
+                end)
+
+                done = true
+
+                for _, conn in ipairs(conns)do
+                    if conn and conn.Connected then
+                        pcall(function()
+                            conn:Disconnect()
+                        end)
+                    end
+                end
+
+                table.clear(conns)
+                pcall(function()
+                    wake:Destroy()
+                end)
+
+                return result
+            end
             local function RunKillChain()
                 if not Network.RoundInProgress() or not Network.CheckIfPlayerWasInARound() then
                     return
@@ -3609,13 +3796,9 @@ do
                 if not knife then
                     State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{432}\u{44b}\u{434}\u{430}\u{447}\u{438} \u{43d}\u{43e}\u{436}\u{430} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440}\u{43e}\u{43c}...', Color3.fromRGB(255, 200, 100))
 
-                    local waitKnifeStart = os.clock()
-
-                    while not knife and os.clock() - waitKnifeStart < 30 and not State.IsTerminated and Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() and State.CurrentState == State.Action and not State.BagIsFull and (SETTINGS.RoundMode == 'Assassin' or SETTINGS.RoundMode == 'Clear') do
-                        task.wait(0.2)
-
-                        knife = Combat.InspectAndEquipKnife()
-                    end
+                    knife = WaitForKnifeReactive(30, function()
+                        return not State.IsTerminated and Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() and State.CurrentState == State.Action and not State.BagIsFull and (SETTINGS.RoundMode == 'Assassin' or SETTINGS.RoundMode == 'Clear')
+                    end)
                 end
                 if not knife then
                     State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{41d}\u{43e}\u{436} \u{43d}\u{435} \u{432}\u{44b}\u{434}\u{430}\u{43d} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440}\u{43e}\u{43c}', Color3.fromRGB(255, 120, 120))
@@ -3858,8 +4041,10 @@ do
                         if not curKnife then
                             State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{41e}\u{436}\u{438}\u{434}\u{430}\u{43d}\u{438}\u{435} \u{432}\u{43e}\u{437}\u{432}\u{440}\u{430}\u{442}\u{430} \u{43d}\u{43e}\u{436}\u{430} (\u{432}\u{440}\u{430}\u{433}\u{43e}\u{432}: ' .. aliveEnemies .. ')...', Color3.fromRGB(255, 200, 100))
 
-                            while isChainRunning and twinTargetBlocked and not State.IsTerminated and SETTINGS.AutoFarmEnabled and State.CurrentState == State.Action and not State.BagIsFull and SETTINGS.RoundMode == 'Assassin' and SETTINGS.GameMode == 'Twin' and Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() do
-                                task.wait(0.2)
+                            curKnife = WaitForKnifeReactive(20, function()
+                                if not isChainRunning or not twinTargetBlocked or State.IsTerminated or not SETTINGS.AutoFarmEnabled or State.CurrentState ~= State.Action or State.BagIsFull or SETTINGS.RoundMode ~= 'Assassin' or SETTINGS.GameMode ~= 'Twin' or not Network.RoundInProgress() or not Network.CheckIfPlayerWasInARound() then
+                                    return false
+                                end
 
                                 local remAlive, remEnemies = CountAliveStats()
 
@@ -3868,16 +4053,11 @@ do
 
                                     isChainRunning = false
 
-                                    return
+                                    return false
                                 end
-                                if FindKnifeTool() then
-                                    curKnife = Combat.InspectAndEquipKnife()
 
-                                    if curKnife then
-                                        break
-                                    end
-                                end
-                            end
+                                return true
+                            end)
 
                             if not curKnife then
                                 return
@@ -4010,11 +4190,19 @@ do
                         local raw = currentLbl and currentLbl.Text or ''
                         local clean = Network.CleanNickname(raw)
                         local hasTarget = isVis and clean ~= '' and clean ~= 'Label' and clean ~= 'None'
+                        local hasActiveNetTarget = false
 
-                        if hasTarget then
+                        if activeTargetPlayer and activeTargetPlayer.Parent and activeTargetPlayer.Character then
+                            local netHum = activeTargetPlayer.Character:FindFirstChildOfClass('Humanoid')
+
+                            if netHum and netHum.Health > 0 and Network.IsPlayerActuallyAlive(activeTargetPlayer) then
+                                hasActiveNetTarget = true
+                            end
+                        end
+                        if hasTarget or hasActiveNetTarget then
                             noTargetStreak = 0
 
-                            if not activeTargetPlayer or not activeTargetPlayer.Character or (activeTargetPlayer.Character:FindFirstChildOfClass('Humanoid') and activeTargetPlayer.Character:FindFirstChildOfClass('Humanoid').Health <= 0) then
+                            if hasTarget and (not activeTargetPlayer or not activeTargetPlayer.Character or (activeTargetPlayer.Character:FindFirstChildOfClass('Humanoid') and activeTargetPlayer.Character:FindFirstChildOfClass('Humanoid').Health <= 0)) then
                                 local plr = FindPlayerByName(clean)
 
                                 if plr and plr ~= activeTargetPlayer then
@@ -4024,10 +4212,10 @@ do
                                     TryEliminateTarget(plr, raw)
                                 end
                             end
-                        else
+                        elseif not twinTargetBlocked then
                             noTargetStreak = noTargetStreak + 1
 
-                            if noTargetStreak >= 20 then
+                            if noTargetStreak >= 30 then
                                 State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430}: \u{422}\u{430}\u{440}\u{433}\u{435}\u{442}\u{44b} \u{43e}\u{442}\u{441}\u{443}\u{442}\u{441}\u{442}\u{432}\u{443}\u{44e}\u{442}', Color3.fromRGB(150, 200, 255))
 
                                 break
@@ -4076,6 +4264,11 @@ do
                 local killStart = os.clock()
 
                 while os.clock() - killStart < 15 and not State.IsTerminated and Network.RoundInProgress() do
+                    local remaining, aliveEnemies = CountAliveStats()
+
+                    if remaining <= 1 or (SETTINGS.GameMode == 'Twin' and aliveEnemies == 0) then
+                        break
+                    end
                     if not targetLabel or not targetLabel.Parent then
                         local nowClock = os.clock()
 
@@ -4092,21 +4285,22 @@ do
 
                         if cleaned ~= '' and cleaned ~= 'Label' and cleaned ~= 'None' then
                             target = FindPlayerByName(cleaned)
+
+                            if target and SETTINGS.GameMode == 'Twin' and Network.IsTwinPlayer(target) then
+                                target = nil
+                            end
                         end
                     end
                     if not target then
-                        target = FindRemainingAlivePlayer()
+                        target = FindRemainingAlivePlayer(SETTINGS.GameMode == 'Twin')
                     end
                     if not target then
                         break
                     end
-
-                    local remaining, aliveEnemies = CountAliveStats()
-
                     if SETTINGS.GameMode == 'Twin' and Network.IsTwinPlayer(target) then
-                        if aliveEnemies == 0 then
-                            break
-                        end
+                        task.wait(0.05)
+
+                        continue
                     end
 
                     local tChar = target.Character
@@ -4142,6 +4336,9 @@ do
 
                 State.RegisterCleanup(function()
                     allowAutoEquipKnife = false
+                    cachedKnifeTool = nil
+                    cachedStabEvent = nil
+                    cachedTouchEvent = nil
 
                     Combat.UnequipKnife()
                 end)
@@ -4180,6 +4377,7 @@ do
             local isFlushingRender = false
             local SavedLighting = nil
             local SavedQualityLevel = nil
+            local SavedMasterVolume = nil
             local EffectsToDestroy = {
                 ['Decal'] = true,
                 ['Texture'] = true,
@@ -4199,9 +4397,59 @@ do
                 ['Smoke'] = true,
                 ['Sparkles'] = true,
             }
+            local CharacterCosmeticsToDestroy = {
+                ['Accessory'] = true,
+                ['Hat'] = true,
+                ['Shirt'] = true,
+                ['Pants'] = true,
+                ['ShirtGraphic'] = true,
+                ['CharacterMesh'] = true,
+                ['WrapLayer'] = true,
+                ['WrapTarget'] = true,
+                ['SurfaceAppearance'] = true,
+                ['Decal'] = true,
+                ['Texture'] = true,
+                ['ParticleEmitter'] = true,
+                ['Trail'] = true,
+                ['Beam'] = true,
+                ['Highlight'] = true,
+                ['Fire'] = true,
+                ['Smoke'] = true,
+                ['Sparkles'] = true,
+            }
 
             local function IsCharacterInstance(inst)
                 return (inst:IsA('Model') and (Players:GetPlayerFromCharacter(inst) ~= nil or inst:FindFirstChildOfClass('Humanoid') ~= nil))
+            end
+            local function StripOtherCharacterCosmetics(char)
+                if char == State.LocalPlayer.Character or not char.Parent then
+                    return
+                end
+
+                local processed = 0
+
+                for _, v in ipairs(char:GetDescendants())do
+                    if not SETTINGS.PotatoMode or State.IsTerminated or not char.Parent or char == State.LocalPlayer.Character then
+                        break
+                    end
+                    if CharacterCosmeticsToDestroy[v.ClassName] then
+                        pcall(function()
+                            v:Destroy()
+                        end)
+                    elseif v:IsA('Sound') then
+                        pcall(function()
+                            v.Volume = 0
+
+                            v:Stop()
+                        end)
+                    end
+
+                    processed = processed + 1
+
+                    if processed % 200 == 0 then
+                        task.wait()
+                    end
+                end
             end
             local function makePartPotato(v)
                 if EffectsToDestroy[v.ClassName] then
@@ -4209,17 +4457,31 @@ do
 
                     return
                 end
-                if v:IsA('BasePart') then
-                    v.Material = Enum.Material.SmoothPlastic
-                    v.Reflectance = 0
-                    v.CastShadow = false
+                if v:IsA('Sound') then
+                    pcall(function()
+                        v.Volume = 0
 
-                    if v:IsA('MeshPart') then
+                        v:Stop()
+                    end)
+
+                    return
+                end
+                if v:IsA('BasePart') then
+                    if v.Material ~= Enum.Material.SmoothPlastic then
+                        v.Material = Enum.Material.SmoothPlastic
+                    end
+                    if v.Reflectance ~= 0 then
+                        v.Reflectance = 0
+                    end
+                    if v.CastShadow then
+                        v.CastShadow = false
+                    end
+                    if v:IsA('MeshPart') and v.TextureID ~= '' then
                         pcall(function()
                             v.TextureID = ''
                         end)
                     end
-                elseif v:IsA('SpecialMesh') then
+                elseif v:IsA('SpecialMesh') and v.TextureId ~= '' then
                     pcall(function()
                         v.TextureId = ''
                     end)
@@ -4254,16 +4516,25 @@ do
                     if SavedQualityLevel == nil then
                         SavedQualityLevel = ugs.SavedQualityLevel
                     end
+                    if SavedMasterVolume == nil then
+                        SavedMasterVolume = ugs.MasterVolume
+                    end
 
                     ugs.SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel1
+                    ugs.MasterVolume = 0
                 end)
             end
             local function RestoreQuality()
-                if SavedQualityLevel ~= nil then
+                if SavedQualityLevel ~= nil or SavedMasterVolume ~= nil then
                     pcall(function()
                         local ugs = UserSettings():GetService('UserGameSettings')
 
-                        ugs.SavedQualityLevel = SavedQualityLevel
+                        if SavedQualityLevel ~= nil then
+                            ugs.SavedQualityLevel = SavedQualityLevel
+                        end
+                        if SavedMasterVolume ~= nil then
+                            ugs.MasterVolume = SavedMasterVolume
+                        end
                     end)
                 end
             end
@@ -4342,7 +4613,11 @@ do
                             if not SETTINGS.PotatoMode or State.IsTerminated then
                                 break
                             end
-                            if not IsCharacterInstance(child) then
+                            if IsCharacterInstance(child) then
+                                if child ~= State.LocalPlayer.Character then
+                                    StripOtherCharacterCosmetics(child)
+                                end
+                            else
                                 makePartPotato(child)
 
                                 for _, v in ipairs(child:GetDescendants())do
@@ -4369,23 +4644,50 @@ do
                             if not SETTINGS.PotatoMode or State.IsTerminated then
                                 return
                             end
-                            if EffectsToDestroy[child.ClassName] or child:IsA('BasePart') or child:IsA('SpecialMesh') then
+                            if EffectsToDestroy[child.ClassName] or child:IsA('BasePart') or child:IsA('SpecialMesh') or child:IsA('Sound') then
                                 makePartPotato(child)
 
                                 return
                             end
                             if child:IsA('Model') or child:IsA('Folder') then
                                 task.spawn(function()
+                                    if child == State.LocalPlayer.Character then
+                                        return
+                                    end
                                     if IsCharacterInstance(child) then
+                                        task.wait(0.15)
+
+                                        if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent or child == State.LocalPlayer.Character then
+                                            return
+                                        end
+
+                                        StripOtherCharacterCosmetics(child)
+                                        task.wait(1.2)
+
+                                        if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent or child == State.LocalPlayer.Character then
+                                            return
+                                        end
+
+                                        StripOtherCharacterCosmetics(child)
+
                                         return
                                     end
 
                                     task.wait(0.1)
 
-                                    if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent then
+                                    if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent or child == State.LocalPlayer.Character then
                                         return
                                     end
                                     if IsCharacterInstance(child) then
+                                        StripOtherCharacterCosmetics(child)
+                                        task.wait(1.2)
+
+                                        if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent or child == State.LocalPlayer.Character then
+                                            return
+                                        end
+
+                                        StripOtherCharacterCosmetics(child)
+
                                         return
                                     end
 
@@ -4406,6 +4708,32 @@ do
                                             task.wait()
                                         end
                                     end
+
+                                    local isLargeOrMap = processed >= 100 or child:FindFirstChild('Spawns') ~= nil or child:FindFirstChild('CoinAreas') ~= nil or child:FindFirstChild('CoinSpawns') ~= nil or child:FindFirstChild('CoinContainer') ~= nil
+
+                                    if isLargeOrMap and SETTINGS.PotatoMode and not State.IsTerminated and child.Parent then
+                                        task.wait(1.4)
+
+                                        if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent then
+                                            return
+                                        end
+
+                                        processed = 0
+
+                                        for _, v in ipairs(child:GetDescendants())do
+                                            if not SETTINGS.PotatoMode or State.IsTerminated or not child.Parent then
+                                                break
+                                            end
+
+                                            makePartPotato(v)
+
+                                            processed = processed + 1
+
+                                            if processed % 500 == 0 then
+                                                task.wait()
+                                            end
+                                        end
+                                    end
                                 end)
                             end
                         end))
@@ -4415,7 +4743,7 @@ do
                             if not SETTINGS.PotatoMode or State.IsTerminated then
                                 return
                             end
-                            if EffectsToDestroy[child.ClassName] or child:IsA('BasePart') or child:IsA('SpecialMesh') then
+                            if EffectsToDestroy[child.ClassName] or child:IsA('BasePart') or child:IsA('SpecialMesh') or child:IsA('Sound') then
                                 makePartPotato(child)
 
                                 return
@@ -4507,6 +4835,7 @@ do
                     isFlushingRender = false
                     SavedLighting = nil
                     SavedQualityLevel = nil
+                    SavedMasterVolume = nil
                 end)
             end
 
@@ -4538,6 +4867,7 @@ do
             local rejoinAttempts = 0
             local FALLBACK_MM2_PLACE_ID = 142823291
             local TELEPORT_DATA = {Joined = true}
+            local STALL_TIMEOUT_SEC = 360
             local fatalErrorDetected = false
             local teleportGen = 0
 
@@ -4875,6 +5205,14 @@ do
                     while not State.IsTerminated do
                         task.wait(1)
 
+                        if not SETTINGS.AutoFarmEnabled then
+                            State.LastFarmActivityTime = os.clock()
+                        elseif not State.isTeleporting and not fatalErrorDetected and (os.clock() - State.LastFarmActivityTime >= STALL_TIMEOUT_SEC) then
+                            State.LastFarmActivityTime = os.clock() - (STALL_TIMEOUT_SEC - 60)
+
+                            warn(string.format('[AutoRejoin] \u{41d}\u{435}\u{442} \u{430}\u{43a}\u{442}\u{438}\u{432}\u{43d}\u{43e}\u{441}\u{442}\u{438} \u{444}\u{430}\u{440}\u{43c}\u{430} \u{431}\u{43e}\u{43b}\u{435}\u{435} %d \u{441} \u{2014} \u{43f}\u{440}\u{438}\u{43d}\u{443}\u{434}\u{438}\u{442}\u{435}\u{43b}\u{44c}\u{43d}\u{44b}\u{439} \u{43f}\u{435}\u{440}\u{435}\u{445}\u{43e}\u{434} \u{43d}\u{430} \u{441}\u{43b}\u{443}\u{447}\u{430}\u{439}\u{43d}\u{44b}\u{439} \u{441}\u{435}\u{440}\u{432}\u{435}\u{440}.', STALL_TIMEOUT_SEC))
+                            Rejoin.DoRejoin('\u{421}\u{435}\u{440}\u{432}\u{435}\u{440} \u{437}\u{430}\u{432}\u{438}\u{441} (\u{43d}\u{435}\u{442} \u{430}\u{43a}\u{442}\u{438}\u{432}\u{43d}\u{43e}\u{441}\u{442}\u{438} >6 \u{43c}\u{438}\u{43d})', false, 'Random')
+                        end
                         if not SETTINGS.AutoRejoinEnabled then
                             State.RejoinStartTime = os.clock()
                             State.RejoinPending = false
@@ -5942,6 +6280,9 @@ do
                         State.UpdateStatus('\u{424}\u{430}\u{440}\u{43c} \u{43e}\u{441}\u{442}\u{430}\u{43d}\u{43e}\u{432}\u{43b}\u{435}\u{43d}', Color3.fromRGB(200, 100, 100))
                     else
                         StatsData.StartTime = os.clock()
+
+                        State.MarkFarmActivity()
+
                         State.BagIsFull = false
 
                         State.ChangeState(State.WaitingForRound)
@@ -6108,6 +6449,7 @@ do
                     if SETTINGS.AutoFarmEnabled then
                         StatsData.StartTime = os.clock()
 
+                        State.MarkFarmActivity()
                         State.ChangeState(State.WaitingForRound)
                     end
                 else
@@ -6628,6 +6970,7 @@ do
                 local flyStart = os.clock()
                 local lastHijackCheck = 0
                 local hum = char:FindFirstChildOfClass('Humanoid')
+                local stepDt = math.clamp(1 / math.max(SETTINGS.FpsCap or 20, 6), 1 / 60, 0.25)
 
                 while not State.IsTerminated and SETTINGS.AutoFarmEnabled and not State.BagIsFull and char and char.PrimaryPart and State.CurrentState == State.Action do
                     local now = os.clock()
@@ -6672,6 +7015,9 @@ do
                         end
                     end
                     if distance < 2 then
+                        bv.Velocity = Vector3.zero
+                        hrp.AssemblyLinearVelocity = Vector3.zero
+
                         local touchFn = cachedTouchFn or firetouchtransmitter or firetouchinterest or (syn and syn.firetouchinterest)
                         local touchPart = char:FindFirstChild('Head') or hrp
 
@@ -6703,9 +7049,15 @@ do
                         return true, false
                     end
 
-                    bv.Velocity = (delta / distance) * SETTINGS.Speed
+                    local approachSpeed = math.min(SETTINGS.Speed, math.max(distance / stepDt, 4))
 
-                    RunService.Heartbeat:Wait()
+                    bv.Velocity = (delta / distance) * approachSpeed
+
+                    local dt = RunService.Heartbeat:Wait()
+
+                    if typeof(dt) == 'number' and dt == dt and dt > 0 then
+                        stepDt = math.clamp(dt, 1 / 60, 0.25)
+                    end
                 end
 
                 if cRemoved then
@@ -7814,6 +8166,7 @@ do
                             State.UpdateStatus(string.format('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: [%s] (%s | %s)', bestMap, voteReason, SETTINGS.VoteSpamEnabled and '\u{441}\u{43f}\u{430}\u{43c} \u{434}\u{43e} 11' or '1 \u{433}\u{43e}\u{43b}\u{43e}\u{441}'), Color3.fromRGB(50, 255, 255))
 
                             local voteCount = 0
+                            local preVoteCFrame = nil
 
                             State.isVotingNoclip = true
 
@@ -7867,6 +8220,11 @@ do
                                 holdG.CFrame = bestCFrame
                                 holdG.P = 3000
                                 holdG.Parent = currentHrp
+
+                                if not preVoteCFrame and currentHrp then
+                                    preVoteCFrame = currentHrp.CFrame
+                                end
+
                                 currentHrp.AssemblyLinearVelocity = Vector3.zero
                                 currentHrp.AssemblyAngularVelocity = Vector3.zero
 
@@ -7889,14 +8247,20 @@ do
                                 if MapTracker.CheckIfGameInProgress() or State.IsTerminated then
                                     break
                                 end
+                                if SETTINGS.VoteSpamEnabled and voteCount < maxVotes and SETTINGS.AutoVoteEnabled then
+                                    pcall(function()
+                                        currentHum.Health = 0
 
-                                pcall(function()
-                                    currentHum.Health = 0
+                                        currentChar:BreakJoints()
+                                    end)
+                                else
+                                    local returnCf = preVoteCFrame or CFrame.new(currentHrp.Position + Vector3.new(0, 5, 0))
 
-                                    currentChar:BreakJoints()
-                                end)
+                                    currentHrp.AssemblyLinearVelocity = Vector3.zero
+                                    currentHrp.AssemblyAngularVelocity = Vector3.zero
 
-                                if not SETTINGS.VoteSpamEnabled or voteCount >= maxVotes or not SETTINGS.AutoVoteEnabled then
+                                    currentChar:PivotTo(returnCf)
+
                                     break
                                 end
 
@@ -8072,10 +8436,20 @@ State.RegisterConnection(State.LocalPlayer.Idled:Connect(function()
         return
     end
 
-    State.VirtualUser:Button2Down(Vector2.new(0, 0), State.Workspace.CurrentCamera.CFrame)
-    task.wait(0.1)
-    State.VirtualUser:Button2Up(Vector2.new(0, 0), State.Workspace.CurrentCamera.CFrame)
-    State.UpdateStatus('Anti-AFK: \u{42d}\u{43c}\u{443}\u{43b}\u{438}\u{440}\u{43e}\u{432}\u{430}\u{43d} \u{43a}\u{43b}\u{438}\u{43a}', Color3.fromRGB(150, 150, 255))
+    local ok = pcall(function()
+        local vu = State.VirtualUser
+        local cam = State.Workspace.CurrentCamera
+        local cf = cam and cam.CFrame or CFrame.new()
+
+        vu:CaptureController()
+        vu:Button2Down(Vector2.new(0, 0), cf)
+        task.wait(0.1)
+        vu:Button2Up(Vector2.new(0, 0), cf)
+    end)
+
+    if ok then
+        State.UpdateStatus('Anti-AFK: \u{42d}\u{43c}\u{443}\u{43b}\u{438}\u{440}\u{43e}\u{432}\u{430}\u{43d} \u{43a}\u{43b}\u{438}\u{43a}', Color3.fromRGB(150, 150, 255))
+    end
 end))
 
 local function TerminateScript()
