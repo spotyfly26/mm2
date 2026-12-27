@@ -579,7 +579,6 @@ do
                 State.LastFarmActivityTime = os.clock()
             end
 
-            State.isVotingNoclip = false
             State.safeNoclipUntil = 0
 
             local rt = {}
@@ -710,8 +709,6 @@ do
                     for _, name in ipairs({
                         'FarmVelocity',
                         'FarmGyro',
-                        'VoteHover',
-                        'VoteGyro',
                     })do
                         local obj = hrp:FindFirstChild(name)
 
@@ -7742,7 +7739,7 @@ do
                     if State.IsTerminated then
                         return
                     end
-                    if State.isVotingNoclip or (SETTINGS.AutoFarmEnabled and State.CurrentState == State.Action) or (State.safeNoclipUntil > 0 and os.clock() < State.safeNoclipUntil) then
+                    if (SETTINGS.AutoFarmEnabled and State.CurrentState == State.Action) or (State.safeNoclipUntil > 0 and os.clock() < State.safeNoclipUntil) then
                         if #rt.cachedBodyParts == 0 and LocalPlayer.Character then
                             State.UpdateBodyPartsCache()
                         end
@@ -7826,10 +7823,10 @@ do
             local State = __DARKLUA_BUNDLE_MODULES.b()
             local Config = __DARKLUA_BUNDLE_MODULES.a()
             local MapTracker = __DARKLUA_BUNDLE_MODULES.c()
+            local Players = State.Players
             local Workspace = State.Workspace
             local LocalPlayer = State.LocalPlayer
             local SETTINGS = State.SETTINGS
-            local rt = State.rt
             local AutoVote = {}
             local cachedVotePadsFolder = nil
             local cacheComplete = false
@@ -7842,13 +7839,13 @@ do
                 table.clear(cachedPads)
             end
             local function ComputePadCFrame(padPart)
-                local halfHeight = (padPart.Size.Y > 1) and (padPart.Size.Y * 0.5) or 2.5
-                local targetPos = padPart.Position - Vector3.new(0, halfHeight - 3, 0)
+                local halfHeight = padPart.Size.Y * 0.5
+                local targetY = (padPart.Size.Y > 2) and (padPart.Position.Y - halfHeight + 3) or (padPart.Position.Y + halfHeight + 3)
+                local targetPos = Vector3.new(padPart.Position.X, targetY, padPart.Position.Z)
                 local padLook = padPart.CFrame.LookVector
                 local flatLook = Vector3.new(padLook.X, 0, padLook.Z)
-                local baseCFrame = (flatLook.Magnitude > 0.01) and CFrame.new(targetPos, targetPos + flatLook) or CFrame.new(targetPos)
 
-                return baseCFrame * CFrame.Angles(math.rad(-90), 0, 0)
+                return (flatLook.Magnitude > 0.01) and CFrame.new(targetPos, targetPos + flatLook) or CFrame.new(targetPos)
             end
             local function IsVotePadsCacheValid(votePadsFolder)
                 if cachedVotePadsFolder ~= votePadsFolder or #cachedPads < 2 then
@@ -8031,24 +8028,166 @@ do
 
                 return false
             end
-            local function WaitForNewCharacter(prevChar, timeoutSec)
-                local start = os.clock()
+            local function ReadPadVotes(entry)
+                if not entry or not entry.votesLabel or not entry.votesLabel.Parent then
+                    return 0
+                end
 
-                while not State.IsTerminated and SETTINGS.AutoVoteEnabled and not MapTracker.CheckIfGameInProgress() and (os.clock() - start < timeoutSec) do
-                    local char = LocalPlayer.Character
+                local numStr = string.match(entry.votesLabel.Text, '%d+')
 
-                    if char and char ~= prevChar then
-                        local hum = char:FindFirstChildOfClass('Humanoid')
+                return (numStr and tonumber(numStr)) or 0
+            end
+            local function FindCachedPadByCFrame(targetCf)
+                for i = 1, #cachedPads do
+                    local entry = cachedPads[i]
 
-                        if hum and hum.Health > 0 then
-                            return char
-                        end
+                    if entry.tpCFrame == targetCf then
+                        return entry
                     end
-
-                    task.wait(0.05)
                 end
 
                 return nil
+            end
+            local function HasGuaranteedVoteLead(bestEntry)
+                local myVotes = ReadPadVotes(bestEntry)
+                local maxOtherVotes = 0
+
+                for i = 1, #cachedPads do
+                    local entry = cachedPads[i]
+
+                    if entry ~= bestEntry then
+                        local v = ReadPadVotes(entry)
+
+                        if v > maxOtherVotes then
+                            maxOtherVotes = v
+                        end
+                    end
+                end
+
+                local otherPlayers = math.max(0, #Players:GetPlayers() - 1)
+
+                return myVotes >= math.max(otherPlayers, maxOtherVotes) + 1, myVotes
+            end
+            local function WaitForVoteIncrement(entry, beforeVotes, timeoutSec)
+                local vLbl = entry and entry.votesLabel
+
+                if not vLbl or not vLbl.Parent then
+                    task.wait(0.3)
+
+                    return false
+                end
+                if ReadPadVotes(entry) > beforeVotes then
+                    return true
+                end
+
+                local wake = Instance.new('BindableEvent')
+                local done = false
+                local incremented = false
+
+                local function finish()
+                    if not done then
+                        done = true
+
+                        pcall(function()
+                            wake:Fire()
+                        end)
+                    end
+                end
+
+                local conn = vLbl:GetPropertyChangedSignal('Text'):Connect(function(
+                )
+                    if not done and ReadPadVotes(entry) > beforeVotes then
+                        incremented = true
+
+                        finish()
+                    end
+                end)
+
+                task.delay(timeoutSec, finish)
+
+                if not done then
+                    wake.Event:Wait()
+                end
+
+                done = true
+
+                if conn and conn.Connected then
+                    pcall(function()
+                        conn:Disconnect()
+                    end)
+                end
+
+                pcall(function()
+                    wake:Destroy()
+                end)
+
+                return incremented
+            end
+            local function WaitForNewCharacter(prevChar, timeoutSec)
+                local existing = LocalPlayer.Character
+
+                if existing and existing ~= prevChar then
+                    local hum = existing:FindFirstChildOfClass('Humanoid')
+
+                    if hum and hum.Health > 0 then
+                        return existing
+                    end
+                end
+                if State.IsTerminated or not SETTINGS.AutoVoteEnabled or MapTracker.CheckIfGameInProgress() or not AreVotePadsVisible() then
+                    return nil
+                end
+
+                local wake = Instance.new('BindableEvent')
+                local done = false
+                local newChar = nil
+
+                local function finish()
+                    if not done then
+                        done = true
+
+                        pcall(function()
+                            wake:Fire()
+                        end)
+                    end
+                end
+
+                local conn = LocalPlayer.CharacterAdded:Connect(function(char)
+                    if not done and char ~= prevChar then
+                        newChar = char
+
+                        finish()
+                    end
+                end)
+
+                task.delay(timeoutSec, finish)
+
+                if not done then
+                    wake.Event:Wait()
+                end
+
+                done = true
+
+                if conn and conn.Connected then
+                    pcall(function()
+                        conn:Disconnect()
+                    end)
+                end
+
+                pcall(function()
+                    wake:Destroy()
+                end)
+
+                if not newChar or State.IsTerminated or not SETTINGS.AutoVoteEnabled or MapTracker.CheckIfGameInProgress() or not AreVotePadsVisible() then
+                    return nil
+                end
+
+                local hum = (newChar:WaitForChild('Humanoid', 3))
+
+                if not hum or hum.Health <= 0 then
+                    return nil
+                end
+
+                return newChar
             end
 
             function AutoVote.GetMapPriority(mapName)
@@ -8357,21 +8496,20 @@ do
                             voteReason = string.format('\u{43a}\u{43e}\u{43c}\u{43f}\u{430}\u{43a}\u{442}\u{43d}\u{430}\u{44f}: %d \u{441}\u{442}\u{443}\u{434}\u{43e}\u{432}', chosen.area)
                         end
                         if bestMap and bestCFrame then
+                            local bestEntry = FindCachedPadByCFrame(bestCFrame)
                             local maxVotes = SETTINGS.VoteSpamEnabled and 11 or 1
 
                             State.UpdateStatus(string.format('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: [%s] (%s | %s)', bestMap, voteReason, SETTINGS.VoteSpamEnabled and '\u{441}\u{43f}\u{430}\u{43c} \u{434}\u{43e} 11' or '1 \u{433}\u{43e}\u{43b}\u{43e}\u{441}'), Color3.fromRGB(50, 255, 255))
 
                             local voteCount = 0
                             local preVoteCFrame = nil
-
-                            State.isVotingNoclip = true
-
+                            local stoppedByLead = false
                             local currentChar = LocalPlayer.Character
                             local currentHrp = currentChar and (currentChar:FindFirstChild('HumanoidRootPart') or currentChar.PrimaryPart)
                             local currentHum = currentChar and currentChar:FindFirstChildOfClass('Humanoid')
 
                             while voteCount < maxVotes and not State.IsTerminated and SETTINGS.AutoVoteEnabled do
-                                if MapTracker.CheckIfGameInProgress() then
+                                if MapTracker.CheckIfGameInProgress() or not AreVotePadsVisible() then
                                     break
                                 end
                                 if not currentChar or not currentHrp or not currentHum or currentHum.Health <= 0 then
@@ -8389,37 +8527,11 @@ do
                                 if not currentHrp or not currentHum then
                                     break
                                 end
-
-                                State.UpdateBodyPartsCache()
-
-                                for _, part in ipairs(rt.cachedBodyParts)do
-                                    if part and part.Parent then
-                                        part.CanCollide = false
-                                    end
-                                end
-
-                                if currentHum then
-                                    currentHum.PlatformStand = true
-                                end
-
-                                local holdV = currentHrp:FindFirstChild('VoteHover') or Instance.new('BodyVelocity')
-
-                                holdV.Name = 'VoteHover'
-                                holdV.Velocity = Vector3.zero
-                                holdV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-                                holdV.Parent = currentHrp
-
-                                local holdG = currentHrp:FindFirstChild('VoteGyro') or Instance.new('BodyGyro')
-
-                                holdG.Name = 'VoteGyro'
-                                holdG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-                                holdG.CFrame = bestCFrame
-                                holdG.P = 3000
-                                holdG.Parent = currentHrp
-
-                                if not preVoteCFrame and currentHrp then
+                                if not preVoteCFrame then
                                     preVoteCFrame = currentHrp.CFrame
                                 end
+
+                                local beforeVotes = ReadPadVotes(bestEntry)
 
                                 currentHrp.AssemblyLinearVelocity = Vector3.zero
                                 currentHrp.AssemblyAngularVelocity = Vector3.zero
@@ -8429,21 +8541,28 @@ do
                                 voteCount = voteCount + 1
 
                                 State.UpdateStatus(string.format('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: [%s] (%d/%d)', bestMap, voteCount, maxVotes), Color3.fromRGB(50, 255, 255))
-                                task.wait(0.3)
+                                WaitForVoteIncrement(bestEntry, beforeVotes, 0.45)
 
-                                if holdV and holdV.Parent then
-                                    holdV:Destroy()
-                                end
-                                if holdG and holdG.Parent then
-                                    holdG:Destroy()
-                                end
-                                if currentHum then
-                                    currentHum.PlatformStand = false
-                                end
-                                if MapTracker.CheckIfGameInProgress() or State.IsTerminated then
+                                if MapTracker.CheckIfGameInProgress() or State.IsTerminated or not AreVotePadsVisible() then
                                     break
                                 end
                                 if SETTINGS.VoteSpamEnabled and voteCount < maxVotes and SETTINGS.AutoVoteEnabled then
+                                    local guaranteed, curVotes = HasGuaranteedVoteLead(bestEntry)
+
+                                    if guaranteed then
+                                        local returnCf = preVoteCFrame or CFrame.new(currentHrp.Position + Vector3.new(0, 5, 0))
+
+                                        currentHrp.AssemblyLinearVelocity = Vector3.zero
+                                        currentHrp.AssemblyAngularVelocity = Vector3.zero
+
+                                        currentChar:PivotTo(returnCf)
+                                        State.UpdateStatus(string.format('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: [%s] \u{43f}\u{435}\u{440}\u{435}\u{432}\u{435}\u{441} \u{434}\u{43e}\u{441}\u{442}\u{430}\u{442}\u{43e}\u{447}\u{435}\u{43d} (%d)', bestMap, curVotes), Color3.fromRGB(100, 255, 100))
+
+                                        stoppedByLead = true
+
+                                        break
+                                    end
+
                                     pcall(function()
                                         currentHum.Health = 0
 
@@ -8472,29 +8591,14 @@ do
 
                             State.HasVoted = true
                             wasVisible = true
-                            State.isVotingNoclip = false
 
                             if currentHrp then
-                                local vh = currentHrp:FindFirstChild('VoteHover')
-
-                                if vh then
-                                    vh:Destroy()
-                                end
-
-                                local vg = currentHrp:FindFirstChild('VoteGyro')
-
-                                if vg then
-                                    vg:Destroy()
-                                end
-
                                 currentHrp.AssemblyLinearVelocity = Vector3.zero
                                 currentHrp.AssemblyAngularVelocity = Vector3.zero
                             end
-                            if currentHum then
-                                currentHum.PlatformStand = false
+                            if not stoppedByLead then
+                                State.UpdateStatus(string.format('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: \u{417}\u{430}\u{432}\u{435}\u{440}\u{448}\u{435}\u{43d}\u{43e} (%d \u{437}\u{430} %s)', voteCount, bestMap), Color3.fromRGB(100, 255, 100))
                             end
-
-                            State.UpdateStatus(string.format('\u{413}\u{43e}\u{43b}\u{43e}\u{441}: \u{417}\u{430}\u{432}\u{435}\u{440}\u{448}\u{435}\u{43d}\u{43e} (%d \u{437}\u{430} %s)', voteCount, bestMap), Color3.fromRGB(100, 255, 100))
                         end
 
                         task.wait(1)
