@@ -542,7 +542,7 @@ do
                 s.PotatoMode = (initialProfile and initialProfile.PotatoMode == true) or false
                 s.BagFullMode = (initialProfile and (initialProfile.BagFullMode == 'KillAll' or initialProfile.BagFullMode == 'Reset' or initialProfile.BagFullMode == 'AFK') and initialProfile.BagFullMode) or 'Reset'
                 s.GameMode = (initialProfile and (initialProfile.GameMode == 'Twin' or initialProfile.GameMode == 'Solo') and initialProfile.GameMode) or (initialSavedTwin ~= '' and 'Twin' or 'Solo')
-                s.RoundMode = (initialProfile and (initialProfile.RoundMode == 'Classic' or initialProfile.RoundMode == 'Assassin' or initialProfile.RoundMode == 'Clear') and initialProfile.RoundMode) or 'Assassin'
+                s.RoundMode = (initialProfile and (initialProfile.RoundMode == 'Classic' or initialProfile.RoundMode == 'ClassicClear' or initialProfile.RoundMode == 'Assassin' or initialProfile.RoundMode == 'Clear') and initialProfile.RoundMode) or 'Assassin'
                 s.TwinName = initialSavedTwin
                 s.AutoRejoinEnabled = (initialProfile and initialProfile.AutoRejoinEnabled == true) or false
                 s.RejoinTime = Config.ClampNumber(initialProfile and initialProfile.RejoinTime, 5, 86400, 5400)
@@ -2647,7 +2647,7 @@ do
                         if State.IsTerminated then
                             return
                         end
-                        if State.CurrentState == State.Action and (SETTINGS.RoundMode == 'Assassin' or SETTINGS.RoundMode == 'Clear') then
+                        if State.CurrentState == State.Action and (SETTINGS.RoundMode == 'Assassin' or SETTINGS.RoundMode == 'Clear' or SETTINGS.RoundMode == 'ClassicClear') then
                             if Network.OnGiveWeapon then
                                 Network.OnGiveWeapon()
                             end
@@ -4231,6 +4231,169 @@ do
                 cleanupChain()
                 task.wait(0.15)
             end
+            local function IsDefinitelyNotMurderer()
+                local role = Network.PlayerRolesCache[LocalPlayer.Name]
+
+                return role ~= nil and role ~= '' and role ~= 'nil' and string.lower(role) ~= 'murderer'
+            end
+            local function DisableKnifeClient(knife)
+                local knifeClient = knife:FindFirstChild('KnifeClient') or knife:FindFirstChildWhichIsA('LocalScript')
+
+                if knifeClient and knifeClient:IsA('LocalScript') then
+                    pcall(function()
+                        knifeClient.Disabled = true
+                    end)
+                end
+            end
+            local function RunClassicClearChain()
+                if not Network.RoundInProgress() or not Network.CheckIfPlayerWasInARound() then
+                    return
+                end
+
+                local knife = FindKnifeTool() and Combat.InspectAndEquipKnife() or nil
+
+                if not knife then
+                    if IsDefinitelyNotMurderer() then
+                        return
+                    end
+
+                    allowAutoEquipKnife = true
+                    knife = WaitForKnifeReactive(25, function()
+                        return not State.IsTerminated and SETTINGS.AutoFarmEnabled and Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() and State.CurrentState == State.Action and not State.BagIsFull and SETTINGS.RoundMode == 'ClassicClear' and not IsDefinitelyNotMurderer()
+                    end)
+                end
+                if not knife then
+                    allowAutoEquipKnife = false
+
+                    return
+                end
+
+                allowAutoEquipKnife = true
+
+                DisableKnifeClient(knife)
+                State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} [Classic]: \u{421}\u{442}\u{430}\u{440}\u{442} (' .. (SETTINGS.GameMode == 'Twin' and '\u{421} \u{422}\u{432}\u{438}\u{43d}\u{43a}\u{43e}\u{43c}' or '\u{421}\u{43e}\u{43b}\u{43e}') .. ')', Color3.fromRGB(255, 140, 60))
+
+                local isChainRunning = true
+                local roundEndEvent = Network.FindRemoteEvent('RoundEndFade')
+                local netEndConn = nil
+
+                local function cleanupChain()
+                    isChainRunning = false
+
+                    if netEndConn then
+                        pcall(function()
+                            netEndConn:Disconnect()
+                        end)
+
+                        netEndConn = nil
+                    end
+
+                    allowAutoEquipKnife = false
+
+                    Combat.UnequipKnife()
+                end
+
+                local chainOk, chainErr = pcall(function()
+                    if roundEndEvent then
+                        netEndConn = roundEndEvent.OnClientEvent:Connect(function(
+                        )
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} [Classic]: \u{420}\u{430}\u{443}\u{43d}\u{434} \u{437}\u{430}\u{432}\u{435}\u{440}\u{448}\u{451}\u{43d} (RoundEndFade)', Color3.fromRGB(100, 255, 120))
+
+                            isChainRunning = false
+                        end)
+                    end
+
+                    local sparePlayer = nil
+                    local startTime = os.clock()
+
+                    while isChainRunning and not State.IsTerminated and SETTINGS.AutoFarmEnabled and State.CurrentState == State.Action and not State.BagIsFull and SETTINGS.RoundMode == 'ClassicClear' and (os.clock() - startTime < 40) do
+                        local myChar = LocalPlayer.Character
+                        local myHum = myChar and myChar:FindFirstChildOfClass('Humanoid')
+
+                        if not myChar or not myHum or myHum.Health <= 0 then
+                            break
+                        end
+                        if not Network.RoundInProgress() or not Network.CheckIfPlayerWasInARound() then
+                            break
+                        end
+
+                        local isTwinMode = (SETTINGS.GameMode == 'Twin')
+                        local aliveCount = 0
+                        local aliveTwins = 0
+                        local candidates = {}
+                        local spareStillCandidate = false
+
+                        for _, plr in ipairs(Players:GetPlayers())do
+                            if Network.IsPlayerActuallyAlive(plr) then
+                                aliveCount = aliveCount + 1
+
+                                if plr ~= LocalPlayer then
+                                    if isTwinMode and Network.IsTwinPlayer(plr) then
+                                        aliveTwins = aliveTwins + 1
+                                    else
+                                        table.insert(candidates, plr)
+
+                                        if plr == sparePlayer then
+                                            spareStillCandidate = true
+                                        end
+                                    end
+                                end
+                            end
+                        end
+
+                        if aliveCount <= 2 or (isTwinMode and #candidates == 0) then
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} [Classic]: \u{417}\u{430}\u{432}\u{435}\u{440}\u{448}\u{435}\u{43d}\u{43e}.', Color3.fromRGB(100, 255, 120))
+
+                            break
+                        end
+
+                        local needSpare = (not isTwinMode) or (aliveTwins == 0)
+
+                        if needSpare then
+                            if not spareStillCandidate then
+                                sparePlayer = candidates[math.random(1, #candidates)]
+                            end
+                        else
+                            sparePlayer = nil
+                        end
+
+                        for _, targetPlr in ipairs(candidates)do
+                            if targetPlr == sparePlayer then
+                                continue
+                            end
+                            if not isChainRunning or State.IsTerminated or not SETTINGS.AutoFarmEnabled or State.CurrentState ~= State.Action or State.BagIsFull or SETTINGS.RoundMode ~= 'ClassicClear' or not Network.RoundInProgress() then
+                                break
+                            end
+                            if not Network.IsPlayerActuallyAlive(targetPlr) then
+                                continue
+                            end
+
+                            local eq = Combat.InspectAndEquipKnife()
+
+                            if eq then
+                                if eq ~= knife then
+                                    DisableKnifeClient(eq)
+                                end
+
+                                knife = eq
+                            end
+
+                            Combat.TurboKill(targetPlr, knife)
+                            State.UpdateStatus('\u{417}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} [Classic]: ' .. targetPlr.DisplayName .. ' (\u{416}\u{438}\u{432}\u{44b}\u{445}: ' .. aliveCount .. ')', Color3.fromRGB(255, 110, 50))
+                            task.wait(0.08)
+                        end
+
+                        task.wait(0.1)
+                    end
+                end)
+
+                if not chainOk then
+                    warn('[MM2 AIO] \u{41e}\u{448}\u{438}\u{431}\u{43a}\u{430} \u{432} RunClassicClearChain: ' .. tostring(chainErr))
+                end
+
+                cleanupChain()
+                task.wait(0.15)
+            end
 
             function Combat.PreRoundKillChain()
                 if killChainActive then
@@ -4239,7 +4402,8 @@ do
 
                 killChainActive = true
 
-                local ok, err = pcall(RunKillChain)
+                local targetFn = (SETTINGS.RoundMode == 'ClassicClear') and RunClassicClearChain or RunKillChain
+                local ok, err = pcall(targetFn)
 
                 allowAutoEquipKnife = false
                 killChainActive = false
@@ -6011,6 +6175,9 @@ do
                     elseif SETTINGS.RoundMode == 'Clear' then
                         RoundModeBtn.BackgroundColor3 = Color3.fromRGB(200, 40, 60)
                         RoundModeBtn.Text = '\u{420}\u{415}\u{416}\u{418}\u{41c}: CLEAR'
+                    elseif SETTINGS.RoundMode == 'ClassicClear' then
+                        RoundModeBtn.BackgroundColor3 = Color3.fromRGB(220, 110, 35)
+                        RoundModeBtn.Text = '\u{420}\u{415}\u{416}\u{418}\u{41c}: CLASSIC-CLEAR'
                     else
                         RoundModeBtn.BackgroundColor3 = Color3.fromRGB(45, 125, 245)
                         RoundModeBtn.Text = '\u{420}\u{415}\u{416}\u{418}\u{41c}: CLASSIC'
@@ -6240,6 +6407,17 @@ do
                         UpdateRoundModeBtnVisual()
                         Combat.UnequipKnife()
                         State.UpdateStatus('\u{420}\u{435}\u{436}\u{438}\u{43c}: Classic (\u{437}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} \u{43e}\u{442}\u{43a}\u{43b}\u{44e}\u{447}\u{435}\u{43d}\u{430})', Color3.fromRGB(100, 200, 255))
+                    elseif SETTINGS.RoundMode == 'Classic' then
+                        SETTINGS.RoundMode = 'ClassicClear'
+
+                        UpdateRoundModeBtnVisual()
+                        State.UpdateStatus('\u{420}\u{435}\u{436}\u{438}\u{43c}: Classic-Clear (\u{437}\u{430}\u{447}\u{438}\u{441}\u{442}\u{43a}\u{430} \u{437}\u{430} Murderer)', Color3.fromRGB(255, 140, 60))
+
+                        if SETTINGS.AutoFarmEnabled and not State.IsTerminated and State.CurrentState == State.Action and Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() and not State.BagIsFull then
+                            task.spawn(function()
+                                Combat.PreRoundKillChain()
+                            end)
+                        end
                     else
                         SETTINGS.RoundMode = 'Assassin'
 
@@ -7309,7 +7487,7 @@ do
                 char:PivotTo(CFrame.new(parkPos))
             end
             local function ActionState()
-                if (SETTINGS.RoundMode == 'Assassin' or SETTINGS.RoundMode == 'Clear') and SETTINGS.AutoFarmEnabled and not State.IsTerminated and Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() then
+                if (SETTINGS.RoundMode == 'Assassin' or SETTINGS.RoundMode == 'Clear' or SETTINGS.RoundMode == 'ClassicClear') and SETTINGS.AutoFarmEnabled and not State.IsTerminated and Network.RoundInProgress() and Network.CheckIfPlayerWasInARound() then
                     task.spawn(function()
                         Combat.PreRoundKillChain()
                     end)
