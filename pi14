@@ -99,9 +99,11 @@ do
             end
             function Config.Save(httpService, settings)
                 if writefile then
-                    writefile(Config.FILE_NAME, httpService:JSONEncode(settings))
+                    local ok = pcall(function()
+                        writefile(Config.FILE_NAME, httpService:JSONEncode(settings))
+                    end)
 
-                    return true
+                    return ok
                 end
 
                 return false
@@ -137,6 +139,8 @@ do
             State.FireTouchInterest = type(firetouchinterest) == 'function' and firetouchinterest or nil
             State.FireSignal = type(firesignal) == 'function' and firesignal or nil
             State.GetReg = getreg or (debug and debug.getregistry) or nil
+            State.GetGC = type(getgc) == 'function' and getgc or nil
+            State.GetHui = type(gethui) == 'function' and gethui or nil
             State.GetConnections = type(getconnections) == 'function' and getconnections or nil
             State.GetRawMetatable = type(getrawmetatable) == 'function' and getrawmetatable or nil
             State.SetReadonly = type(setreadonly) == 'function' and setreadonly or nil
@@ -146,15 +150,21 @@ do
             local okVim, vim = pcall(function()
                 return State.CloneRef(game:GetService('VirtualInputManager'))
             end)
+            local okVu, vu = pcall(function()
+                return State.CloneRef(game:GetService('VirtualUser'))
+            end)
+            local okSc, sc = pcall(function()
+                return State.CloneRef(game:GetService('ScriptContext'))
+            end)
 
             State.Services = {
                 Players = State.CloneRef(game:GetService('Players')),
                 ReplicatedStorage = State.CloneRef(game:GetService('ReplicatedStorage')),
                 GuiService = State.CloneRef(game:GetService('GuiService')),
                 VirtualInputManager = okVim and vim or nil,
-                VirtualUser = State.CloneRef(game:GetService('VirtualUser')),
+                VirtualUser = okVu and vu or nil,
                 HttpService = State.CloneRef(game:GetService('HttpService')),
-                ScriptContext = State.CloneRef(game:GetService('ScriptContext')),
+                ScriptContext = okSc and sc or nil,
                 StarterGui = State.CloneRef(game:GetService('StarterGui')),
             }
             State.Player = State.Services.Players.LocalPlayer
@@ -284,80 +294,156 @@ do
             local NetworkService = {}
             local warnedRemotes = {}
 
-            function NetworkService.Init()
-                if State.GetConnections then
-                    for _, c in next, State.GetConnections(State.Services.ScriptContext.Error)do
-                        c:Disable()
+            local function isNetworkTable(t)
+                return type(t) == 'table' and rawget(t, 'FireServer') ~= nil and rawget(t, 'BindEvents') ~= nil
+            end
+            local function resolveNetwork()
+                local okMod, mod = pcall(function()
+                    local libFolder = State.Services.ReplicatedStorage:FindFirstChild('LibraryFolder')
+                    local netInst = libFolder and libFolder:FindFirstChild('Network')
+
+                    if netInst and netInst:IsA('ModuleScript') then
+                        return require(netInst)
                     end
+
+                    return nil
+                end)
+
+                if okMod and isNetworkTable(mod) then
+                    return mod
+                end
+                if State.GetGC then
+                    local okGc, found = pcall(function()
+                        local gc = State.GetGC(true)
+
+                        if type(gc) == 'table' then
+                            for i = 1, #gc do
+                                local f = gc[i]
+
+                                if isNetworkTable(f) then
+                                    return f
+                                end
+                            end
+                        end
+
+                        return nil
+                    end)
+
+                    if okGc and found then
+                        return found
+                    end
+                end
+                if State.GetReg then
+                    local okReg, found = pcall(function()
+                        local reg = State.GetReg()
+
+                        if type(reg) == 'table' then
+                            for i = 1, #reg do
+                                local f = reg[i]
+
+                                if isNetworkTable(f) then
+                                    return f
+                                end
+                            end
+                        end
+
+                        return nil
+                    end)
+
+                    if okReg and found then
+                        return found
+                    end
+                end
+
+                return nil
+            end
+
+            function NetworkService.Init()
+                if State.GetConnections and State.Services.ScriptContext then
+                    pcall(function()
+                        for _, c in next, State.GetConnections(State.Services.ScriptContext.Error)do
+                            if c and type(c.Disable) == 'function' then
+                                pcall(function()
+                                    c:Disable()
+                                end)
+                            end
+                        end
+                    end)
                 end
 
                 pcall(function()
                     State.UtilityModule = require(State.Services.ReplicatedStorage.LibraryFolder.Utilities.Utility)
                 end)
 
-                local reg = State.GetReg()
+                State.Network = resolveNetwork()
 
-                for i = 1, #reg do
-                    local f = reg[i]
+                if not State.Network then
+                    pcall(function()
+                        workspace.MessageService.Dialog.Dialog:Fire('Error', "Your Exploit Doesn't Support This Script", 'Ok', 'Bruh', true, true)
+                    end)
 
-                    if type(f) == 'table' and rawget(f, 'FireServer') and rawget(f, 'BindEvents') then
-                        State.Network = f
-
-                        break
-                    end
+                    return false
                 end
-
                 if State.GetRawMetatable and not State.Env._PizzaFarmCameraHooked then
-                    local mt = State.GetRawMetatable(game)
+                    local okHook = pcall(function()
+                        local mt = State.GetRawMetatable(game)
 
-                    if State.SetReadonly then
-                        State.SetReadonly(mt, false)
-                    elseif State.MakeWriteable then
-                        State.MakeWriteable(mt)
-                    end
+                        if not mt then
+                            error('no metatable')
+                        end
+                        if State.SetReadonly then
+                            State.SetReadonly(mt, false)
+                        elseif State.MakeWriteable then
+                            State.MakeWriteable(mt)
+                        end
 
-                    local old__newindex = mt.__newindex
+                        local old__newindex = mt.__newindex
 
-                    if State.NewCClosure then
-                        mt.__newindex = State.NewCClosure(function(t, k, v)
-                            if t == workspace.CurrentCamera and tostring(getfenv(2).script) == 'LocalMain' then
-                                return
-                            end
+                        local function hookFn(t, k, v)
+                            if t == workspace.CurrentCamera then
+                                local okEnv, callerEnv = pcall(getfenv, 2)
 
-                            return old__newindex(t, k, v)
-                        end)
-                    else
-                        mt.__newindex = function(t, k, v)
-                            if t == workspace.CurrentCamera and tostring(getfenv(2).script) == 'LocalMain' then
-                                return
+                                if okEnv and type(callerEnv) == 'table' and tostring(callerEnv.script) == 'LocalMain' then
+                                    return
+                                end
                             end
 
                             return old__newindex(t, k, v)
                         end
-                    end
 
-                    State.Env._PizzaFarmCameraHooked = true
+                        if State.NewCClosure then
+                            mt.__newindex = State.NewCClosure(hookFn)
+                        else
+                            mt.__newindex = hookFn
+                        end
+                    end)
+
+                    if okHook then
+                        State.Env._PizzaFarmCameraHooked = true
+                    end
                 end
 
-                local realignFolder = workspace:FindFirstChild('Main') and workspace.Main:FindFirstChild('RealignCamera')
+                pcall(function()
+                    local realignFolder = workspace:FindFirstChild('Main') and workspace.Main:FindFirstChild('RealignCamera')
 
-                if realignFolder then
-                    local existing = realignFolder:FindFirstChild('RealignCamera')
+                    if realignFolder then
+                        local existing = realignFolder:FindFirstChild('RealignCamera')
 
-                    if existing then
-                        existing:Destroy()
+                        if existing then
+                            existing:Destroy()
+                        end
+
+                        Instance.new('BindableEvent', realignFolder).Name = 'RealignCamera'
                     end
-
-                    Instance.new('BindableEvent', realignFolder).Name = 'RealignCamera'
-                end
-
-                assert(State.Network, 'failed to find network')
+                end)
                 State.RegisterCleanup(function()
                     State.Network = nil
                     State.UtilityModule = nil
 
                     table.clear(warnedRemotes)
                 end)
+
+                return true
             end
             function NetworkService.StartDragging(part)
                 if State.IsTerminated or not part then
@@ -1510,13 +1596,19 @@ do
             function AntiAfk.Init()
                 local virtualUser = State.Services.VirtualUser
 
+                if not virtualUser then
+                    return
+                end
+
                 State.RegisterConnection(State.Player.Idled:Connect(function()
                     if State.IsTerminated then
                         return
                     end
                     if State.SETTINGS.stay_in_kitchen then
-                        virtualUser:CaptureController()
-                        virtualUser:ClickButton2(Vector2.new())
+                        pcall(function()
+                            virtualUser:CaptureController()
+                            virtualUser:ClickButton2(Vector2.new())
+                        end)
                     end
                 end))
                 State.RegisterCleanup(function() end)
@@ -1674,6 +1766,7 @@ do
 
                 local firesignal = State.FireSignal
                 local virtualInputManager = State.Services.VirtualInputManager
+                local virtualUser = State.Services.VirtualUser
                 local guiService = State.Services.GuiService
 
                 pcall(function()
@@ -1686,6 +1779,14 @@ do
                         virtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 1)
                         task.wait(0.05)
                         virtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 1)
+                    elseif virtualUser then
+                        local inset = guiService:GetGuiInset()
+                        local center = cashOut.AbsolutePosition + cashOut.AbsoluteSize * 0.5 + Vector2.new(0, inset.Y)
+
+                        virtualUser:CaptureController()
+                        virtualUser:Button1Down(center)
+                        task.wait(0.05)
+                        virtualUser:Button1Up(center)
                     end
                 end)
             end
@@ -2583,6 +2684,8 @@ do
                                 firetouchinterest(btnPart, root, 0)
                                 task.wait()
                                 firetouchinterest(btnPart, root, 1)
+                            elseif root and root.Parent then
+                                root.CFrame = btnPart.CFrame
                             end
 
                             task.wait(buttonWait)
@@ -2763,6 +2866,8 @@ do
                             firetouchinterest(target, root, 0)
                             firetouchinterest(target, root, 1)
                         end)
+                    elseif root.Parent and target.Parent then
+                        root.CFrame = target.CFrame
                     end
 
                     task.wait(0.2)
@@ -3074,11 +3179,31 @@ do
                     end
                 end
             end
+            local function getSafeGuiParent()
+                if State.GetHui then
+                    local ok, hui = pcall(State.GetHui)
+
+                    if ok and typeof(hui) == 'Instance' then
+                        return hui
+                    end
+                end
+
+                local okCore, coreGui = pcall(function()
+                    return State.CloneRef(game:GetService('CoreGui'))
+                end)
+
+                if okCore and typeof(coreGui) == 'Instance' then
+                    return coreGui
+                end
+
+                return State.Player:WaitForChild('PlayerGui', 10)
+            end
             local function buildInterface()
-                ui.gui = create('ScreenGui', game.CoreGui, {
+                ui.gui = create('ScreenGui', getSafeGuiParent(), {
                     Name = 'Farm',
                     ZIndexBehavior = 'Sibling',
                 })
+                State.Env._PizzaFarmGui = ui.gui
                 ui.main = create('Frame', ui.gui, {
                     Name = 'main',
                     Draggable = true,
@@ -3565,6 +3690,8 @@ do
                         end)
                     end
 
+                    State.Env._PizzaFarmGui = nil
+
                     table.clear(ui)
                 end)
             end
@@ -3588,15 +3715,63 @@ do
 end
 
 local env = (type(getgenv) == 'function' and getgenv()) or _G
+
+local function destroyExistingGui()
+    if env._PizzaFarmGui then
+        pcall(function()
+            env._PizzaFarmGui:Destroy()
+        end)
+
+        env._PizzaFarmGui = nil
+    end
+
+    local containers = {}
+
+    if type(gethui) == 'function' then
+        local ok, hui = pcall(gethui)
+
+        if ok and typeof(hui) == 'Instance' then
+            containers[#containers + 1] = hui
+        end
+    end
+
+    local okCore, coreGui = pcall(function()
+        return game:GetService('CoreGui')
+    end)
+
+    if okCore and typeof(coreGui) == 'Instance' then
+        containers[#containers + 1] = coreGui
+    end
+
+    local okPg, playerGui = pcall(function()
+        local players = game:GetService('Players')
+
+        return players.LocalPlayer and players.LocalPlayer:FindFirstChild('PlayerGui')
+    end)
+
+    if okPg and typeof(playerGui) == 'Instance' then
+        containers[#containers + 1] = playerGui
+    end
+
+    for i = 1, #containers do
+        pcall(function()
+            local existing = containers[i]:FindFirstChild('Farm')
+
+            if existing then
+                existing:Destroy()
+            end
+        end)
+    end
+end
+
 local wasRunning = env.Mainloop and true or false
 
 if type(env._PizzaFarmTerminate) == 'function' then
     pcall(env._PizzaFarmTerminate)
 end
-if env.Mainloop or env._PizzaFarmConns then
-    if game.CoreGui:FindFirstChild('Farm') then
-        game.CoreGui.Farm:Destroy()
-    end
+if env.Mainloop or env._PizzaFarmConns or env._PizzaFarmGui then
+    destroyExistingGui()
+
     if type(env._PizzaFarmConns) == 'table' then
         for i = #env._PizzaFarmConns, 1, -1 do
             local conn = env._PizzaFarmConns[i]
@@ -3620,16 +3795,6 @@ end
 
 env._PizzaFarmConns = {}
 
-local getregFn = getreg or (debug and debug.getregistry)
-
-if not getregFn then
-    pcall(function()
-        workspace.MessageService.Dialog.Dialog:Fire('Error', "Your Exploit Doesn't Support This Script", 'Ok', 'Bruh', true, true)
-    end)
-
-    return
-end
-
 local Config = __DARKLUA_BUNDLE_MODULES.a()
 local State = __DARKLUA_BUNDLE_MODULES.b()
 local NetworkService = __DARKLUA_BUNDLE_MODULES.c()
@@ -3652,7 +3817,10 @@ State.OnSaveSettings = function()
 end
 State.Env._PizzaFarmTerminate = State.RunCleanup
 
-NetworkService.Init()
+if not NetworkService.Init() then
+    return
+end
+
 CharacterService.Init()
 WorldTracker.Init()
 AntiAfk.Init()
