@@ -1951,31 +1951,6 @@ do
                     revoke(true)
                 end)
             end
-            local function closeOvenReliable(oven, detector, root)
-                local isOpen = fpc(oven, 'IsOpen')
-
-                for _ = 1, 3 do
-                    if State.IsTerminated or not oven.Parent or not detector.Parent then
-                        return false
-                    end
-                    if isOpen and isOpen.Value == false then
-                        return true
-                    end
-
-                    ensureAtStation(root)
-                    detector:FireServer()
-
-                    for _ = 1, 6 do
-                        task.wait(0.05)
-
-                        if State.IsTerminated or (isOpen and isOpen.Value == false) then
-                            break
-                        end
-                    end
-                end
-
-                return isOpen ~= nil and isOpen.Value == false
-            end
             local function getOvenDetector(oven)
                 local door = fpc(oven, 'Door')
                 local cd = door and fpc(door, 'ClickDetector')
@@ -2071,6 +2046,8 @@ do
                     end
                 end
 
+                local autoCloseNow = tick()
+
                 for i = 1, #ovens do
                     if State.IsTerminated then
                         return
@@ -2078,7 +2055,7 @@ do
 
                     local o = ovens[i]
 
-                    if WorldTracker.IsFullyOpen(o) then
+                    if autoCloseNow - (ovenCloseTimes[o] or 0) >= 2.5 and WorldTracker.IsFullyOpen(o) then
                         local bottom = WorldTracker.GetOvenBottom(o)
                         local other = bottom and WorldTracker.GetDoughNear(bottom.Position)
 
@@ -2093,7 +2070,10 @@ do
                             if not bad and frame and fpc(frame, 'TomatoSauce') and fpc(frame, 'Cheese') then
                                 local detector = getOvenDetector(o)
 
-                                if detector and closeOvenReliable(o, detector, root) then
+                                if detector then
+                                    ensureAtStation(root)
+                                    detector:FireServer()
+
                                     ovenCloseTimes[o] = tick()
                                 end
                             end
@@ -2156,15 +2136,14 @@ do
                                         end
 
                                         NetworkService.StartDragging(raw)
-                                        NetworkService.FireServer('UpdateProperty', raw, 'CFrame', bottom.CFrame + Vector3.new(0, 0.35, 0))
+                                        NetworkService.FireServer('UpdateProperty', raw, 'CFrame', bottom.CFrame + Vector3.new(0, 0.7, 0))
                                         NetworkService.FireServer('UpdateProperty', raw, 'Anchored', false)
-                                        task.wait(0.08)
+                                        task.wait(0.05)
+                                        detector:FireServer()
 
-                                        if closeOvenReliable(oven, detector, root) then
-                                            ovenCloseTimes[oven] = tick()
+                                        ovenCloseTimes[oven] = tick()
 
-                                            trackCookingDough(raw, order)
-                                        end
+                                        trackCookingDough(raw, order)
 
                                         break
                                     end
@@ -2692,6 +2671,7 @@ do
             local Delivery = {}
             local fpc = State.FindFirstChild
             local MAX_BATCH_SIZE = 6
+            local SAFE_DELIVERY_POS = Vector3.new(64, 4, -22)
             local del = nil
             local delde = false
             local delTimer = nil
@@ -2834,24 +2814,13 @@ do
                     return
                 end
 
-                local firstHandle = fpc(candidates[1], 'Handle')
-
-                if firstHandle then
-                    local safePos = firstHandle.Position + Vector3.new(0, 6, 0)
-
-                    if (root.Position - safePos).magnitude > 10 then
-                        NetworkService.SmoothTP(safePos)
-                        task.wait(0.06)
-                    end
-                end
-
                 pcall(function()
                     if humanoid and humanoid.Parent then
                         humanoid:UnequipTools()
                     end
                 end)
 
-                local firetouchinterest = State.FireTouchInterest
+                local movedToDeliveryArea = false
 
                 for i = 1, #candidates do
                     if State.IsTerminated or not root.Parent or WorldTracker.CountOwnedDeliveryBoxes() >= MAX_BATCH_SIZE then
@@ -2861,61 +2830,43 @@ do
                     local box = candidates[i]
 
                     if box.Parent == workspace then
-                        local handle = fpc(box, 'Handle')
+                        NetworkService.FireServer('AddPizzaToBackpack', box)
 
-                        if handle then
-                            handle.CanCollide = false
-
-                            if firetouchinterest then
-                                firetouchinterest(handle, root, 0)
-                                task.wait(0.03)
-                                firetouchinterest(handle, root, 1)
-
-                                for _ = 1, 8 do
-                                    if State.IsTerminated or box.Parent == character or box.Parent == backpack or box.Parent ~= workspace then
-                                        break
-                                    end
-
-                                    task.wait(0.04)
-                                end
-
-                                if not State.IsTerminated and box.Parent == workspace and handle.Parent and root.Parent then
-                                    NetworkService.SmoothTP(handle.Position + Vector3.new(0, 3.5, 0))
-                                    firetouchinterest(handle, root, 0)
-                                    task.wait(0.03)
-                                    firetouchinterest(handle, root, 1)
-
-                                    for _ = 1, 8 do
-                                        if State.IsTerminated or box.Parent == character or box.Parent == backpack or box.Parent ~= workspace then
-                                            break
-                                        end
-
-                                        task.wait(0.04)
-                                    end
-                                end
-                            else
-                                NetworkService.SmoothTP(handle.Position + Vector3.new(0, 2, 0))
-
-                                if handle.Parent and root.Parent then
-                                    handle.CFrame = root.CFrame
-                                end
-
-                                for _ = 1, 10 do
-                                    if State.IsTerminated or box.Parent == character or box.Parent == backpack or box.Parent ~= workspace then
-                                        break
-                                    end
-
-                                    task.wait(0.05)
-                                end
-                            end
-                            if box.Parent == character and humanoid and humanoid.Parent then
-                                pcall(function()
-                                    humanoid:UnequipTools()
-                                end)
+                        for _ = 1, 6 do
+                            if State.IsTerminated or box.Parent == character or box.Parent == backpack or box.Parent ~= workspace then
+                                break
                             end
 
-                            task.wait(0.05)
+                            task.wait(0.04)
                         end
+
+                        if not State.IsTerminated and box.Parent == workspace and root.Parent then
+                            if not movedToDeliveryArea then
+                                if (root.Position - SAFE_DELIVERY_POS).magnitude > 12 then
+                                    NetworkService.SmoothTP(SAFE_DELIVERY_POS)
+                                    task.wait(0.08)
+                                end
+
+                                movedToDeliveryArea = true
+                            end
+
+                            NetworkService.FireServer('AddPizzaToBackpack', box)
+
+                            for _ = 1, 6 do
+                                if State.IsTerminated or box.Parent == character or box.Parent == backpack or box.Parent ~= workspace then
+                                    break
+                                end
+
+                                task.wait(0.04)
+                            end
+                        end
+                        if box.Parent == character and humanoid and humanoid.Parent then
+                            pcall(function()
+                                humanoid:UnequipTools()
+                            end)
+                        end
+
+                        task.wait(0.03)
                     end
                 end
             end
