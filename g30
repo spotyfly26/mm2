@@ -8624,6 +8624,20 @@ do
     end
 end
 
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+local ALLOWED_PLACE_IDS = {
+    [142823291] = true,
+    [636649648] = true,
+    [335132309] = true,
+}
+
+if not ALLOWED_PLACE_IDS[game.PlaceId] then
+    return
+end
+
 local SCRIPT_GUI_NAME = 'MM2_AIO_Gui'
 local SCRIPT_TAG_NAME = 'MM2_AIO_ACTIVE_MARKER'
 local SharedEnv = (typeof(getgenv) == 'function' and getgenv()) or _G
