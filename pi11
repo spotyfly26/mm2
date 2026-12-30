@@ -256,6 +256,10 @@ do
                 end
 
                 State.DisconnectAll()
+
+                State.OnTerminate = nil
+                State.OnSaveSettings = nil
+                State.OnEventTagsChanged = nil
             end
 
             return State
@@ -396,14 +400,12 @@ do
                     local done = false
                     local okCall = false
                     local result = nil
-
-                    task.spawn(function()
+                    local invokeThread = task.spawn(function()
                         okCall, result = pcall(function()
                             return net:InvokeServer(name, table.unpack(args, 1, argCount))
                         end)
                         done = true
                     end)
-
                     local deadline = tick() + 0.8
 
                     while not done and not State.IsTerminated and tick() < deadline do
@@ -414,6 +416,8 @@ do
                         return result
                     end
                     if not done then
+                        pcall(task.cancel, invokeThread)
+
                         return nil
                     end
                 end
@@ -495,7 +499,7 @@ do
                 State.Root = root
                 State.Humanoid = hum
                 lastRestoreTick = 0
-                walkSpeedConn = State.RegisterConnection(hum:GetPropertyChangedSignal('WalkSpeed'):Connect(function(
+                walkSpeedConn = hum:GetPropertyChangedSignal('WalkSpeed'):Connect(function(
                 )
                     if State.IsTerminated or not State.HasActiveDelivery or not (hum and hum.Parent) then
                         return
@@ -504,7 +508,7 @@ do
                         lastRestoreTick = tick()
                         hum.WalkSpeed = 16
                     end
-                end))
+                end)
 
                 hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
                 hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
@@ -598,6 +602,9 @@ do
             local supplyButtons = {}
             local doubleTimeObj = nil
             local neonTimeObj = nil
+            local houseTargetCache = setmetatable({}, {
+                __mode = 'k',
+            })
 
             local function isDraggedByOther(obj)
                 local dragger = fpc(obj, 'CurrentDragger')
@@ -845,6 +852,8 @@ do
                     supplyButtons = {}
                     doubleTimeObj = nil
                     neonTimeObj = nil
+
+                    table.clear(houseTargetCache)
                 end)
             end
             function WorldTracker.GetSupplyButtons()
@@ -1218,7 +1227,15 @@ do
                         return upgradeVal.GivePizza
                     end
 
+                    local cached = houseTargetCache[houseVal]
+
+                    if cached and cached.Parent and cached:IsDescendantOf(houseVal) then
+                        return cached
+                    end
+
                     local direct = fpc(houseVal, 'GivePizza', true)
+
+                    houseTargetCache[houseVal] = direct
 
                     if direct then
                         return direct
@@ -1242,7 +1259,15 @@ do
                         local addr = fpc(h, 'Address')
 
                         if addr and addr.Value == tool.Name then
+                            local cached = houseTargetCache[h]
+
+                            if cached and cached.Parent and cached:IsDescendantOf(h) then
+                                return cached
+                            end
+
                             local gp = fpc(h, 'GivePizza', true)
+
+                            houseTargetCache[h] = gp
 
                             if gp then
                                 return gp
@@ -1311,6 +1336,86 @@ do
                 end
 
                 return nil, nil
+            end
+            function WorldTracker.CountOwnedDeliveryBoxes()
+                local count = 0
+                local char = State.Character
+
+                if char then
+                    local children = char:GetChildren()
+
+                    for i = 1, #children do
+                        if isValidDeliveryTool(children[i]) then
+                            count = count + 1
+                        end
+                    end
+                end
+
+                local backpack = fpc(State.Player, 'Backpack')
+
+                if backpack then
+                    local children = backpack:GetChildren()
+
+                    for i = 1, #children do
+                        if isValidDeliveryTool(children[i]) then
+                            count = count + 1
+                        end
+                    end
+                end
+
+                return count
+            end
+            function WorldTracker.FindDeliveryBoxes(maxCount)
+                local limit = maxCount or 6
+
+                if limit <= 0 then
+                    return {}
+                end
+
+                local x10List, x2List, normalList = {}, {}, {}
+                local children = workspace:GetChildren()
+
+                for i = 1, #children do
+                    local v = children[i]
+
+                    if isValidDeliveryTool(v) then
+                        local handle = v.Handle
+
+                        if fpc(handle, 'X10') then
+                            x10List[#x10List + 1] = v
+                        elseif fpc(handle, 'X2') then
+                            x2List[#x2List + 1] = v
+                        else
+                            normalList[#normalList + 1] = v
+                        end
+                    end
+                end
+
+                local result = {}
+
+                for i = 1, #x10List do
+                    if #result >= limit then
+                        return result
+                    end
+
+                    result[#result + 1] = x10List[i]
+                end
+                for i = 1, #x2List do
+                    if #result >= limit then
+                        return result
+                    end
+
+                    result[#result + 1] = x2List[i]
+                end
+                for i = 1, #normalList do
+                    if #result >= limit then
+                        return result
+                    end
+
+                    result[#result + 1] = normalList[i]
+                end
+
+                return result
             end
             function WorldTracker.FindFirstDeliveryBox()
                 local x2Tool, normalTool = nil, nil
@@ -1754,10 +1859,33 @@ do
             local ovenCloseTimes = setmetatable({}, {
                 __mode = 'k',
             })
+            local activeTrackers = {}
             local cookPtick = 0
             local cookDtick = 0
 
+            local function clearTrackers()
+                for tracker in pairs(activeTrackers)do
+                    tracker.revoked = true
+
+                    if tracker.conn then
+                        pcall(function()
+                            tracker.conn:Disconnect()
+                        end)
+
+                        tracker.conn = nil
+                    end
+                    if tracker.timer then
+                        pcall(task.cancel, tracker.timer)
+
+                        tracker.timer = nil
+                    end
+                end
+
+                table.clear(activeTrackers)
+            end
             local function resetState()
+                clearTrackers()
+
                 cookingDict.Cheese = 0
                 cookingDict.Sausage = 0
                 cookingDict.Pepperoni = 0
@@ -1776,26 +1904,77 @@ do
             local function trackCookingDough(raw, order)
                 cookingDict[order] = (cookingDict[order] or 0) + 1
 
-                local revoked = false
+                if State.IsTerminated or not raw or not raw.Parent then
+                    cookingDict[order] = math.max(0, (cookingDict[order] or 0) - 1)
 
-                local function revoke()
-                    if not State.IsTerminated and not revoked then
-                        revoked = true
+                    return
+                end
+
+                local tracker = {
+                    revoked = false,
+                    conn = nil,
+                    timer = nil,
+                }
+
+                activeTrackers[tracker] = true
+
+                local function revoke(fromTimer)
+                    if tracker.revoked then
+                        return
+                    end
+
+                    tracker.revoked = true
+                    activeTrackers[tracker] = nil
+
+                    if tracker.conn then
+                        pcall(function()
+                            tracker.conn:Disconnect()
+                        end)
+
+                        tracker.conn = nil
+                    end
+                    if tracker.timer and not fromTimer then
+                        pcall(task.cancel, tracker.timer)
+                    end
+
+                    tracker.timer = nil
+
+                    if not State.IsTerminated then
                         cookingDict[order] = math.max(0, (cookingDict[order] or 0) - 1)
                     end
                 end
 
-                task.spawn(function()
-                    if State.IsTerminated or not raw or not raw.Parent then
-                        revoke()
+                tracker.conn = raw.AncestryChanged:Connect(function()
+                    revoke(false)
+                end)
+                tracker.timer = task.delay(40, function()
+                    revoke(true)
+                end)
+            end
+            local function closeOvenReliable(oven, detector, root)
+                local isOpen = fpc(oven, 'IsOpen')
 
-                        return
+                for _ = 1, 3 do
+                    if State.IsTerminated or not oven.Parent or not detector.Parent then
+                        return false
+                    end
+                    if isOpen and isOpen.Value == false then
+                        return true
                     end
 
-                    raw.AncestryChanged:Wait()
-                    revoke()
-                end)
-                task.delay(40, revoke)
+                    ensureAtStation(root)
+                    detector:FireServer()
+
+                    for _ = 1, 6 do
+                        task.wait(0.05)
+
+                        if State.IsTerminated or (isOpen and isOpen.Value == false) then
+                            break
+                        end
+                    end
+                end
+
+                return isOpen ~= nil and isOpen.Value == false
             end
             local function getOvenDetector(oven)
                 local door = fpc(oven, 'Door')
@@ -1892,6 +2071,35 @@ do
                     end
                 end
 
+                for i = 1, #ovens do
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    local o = ovens[i]
+
+                    if WorldTracker.IsFullyOpen(o) then
+                        local bottom = WorldTracker.GetOvenBottom(o)
+                        local other = bottom and WorldTracker.GetDoughNear(bottom.Position)
+
+                        if other and other.BrickColor.Name == 'Brick yellow' then
+                            local isBurned = fpc(other, 'IsBurned')
+                            local hasBugs = fpc(other, 'HasBugs')
+                            local isCold = fpc(other, 'Cold')
+                            local sg = fpc(other, 'SG')
+                            local frame = sg and fpc(sg, 'Frame')
+                            local bad = (isBurned and isBurned.Value) or (hasBugs and hasBugs.Value) or (isCold and isCold.Value)
+
+                            if not bad and frame and fpc(frame, 'TomatoSauce') and fpc(frame, 'Cheese') then
+                                local detector = getOvenDetector(o)
+
+                                if detector and closeOvenReliable(o, detector, root) then
+                                    ovenCloseTimes[o] = tick()
+                                end
+                            end
+                        end
+                    end
+                end
                 for i = 1, #orders do
                     if State.IsTerminated then
                         return
@@ -1948,13 +2156,15 @@ do
                                         end
 
                                         NetworkService.StartDragging(raw)
-                                        NetworkService.FireServer('UpdateProperty', raw, 'CFrame', bottom.CFrame + Vector3.new(0, 0.7, 0))
+                                        NetworkService.FireServer('UpdateProperty', raw, 'CFrame', bottom.CFrame + Vector3.new(0, 0.35, 0))
                                         NetworkService.FireServer('UpdateProperty', raw, 'Anchored', false)
-                                        detector:FireServer()
+                                        task.wait(0.08)
 
-                                        ovenCloseTimes[oven] = tick()
+                                        if closeOvenReliable(oven, detector, root) then
+                                            ovenCloseTimes[oven] = tick()
 
-                                        trackCookingDough(raw, order)
+                                            trackCookingDough(raw, order)
+                                        end
 
                                         break
                                     end
@@ -1969,7 +2179,7 @@ do
                 for i = 1, #ovens do
                     local o = ovens[i]
 
-                    if now - (ovenCloseTimes[o] or 0) >= 1.5 then
+                    if now - (ovenCloseTimes[o] or 0) >= 2.5 then
                         local isOpen = fpc(o, 'IsOpen')
                         local isCooking = fpc(o, 'IsCooking')
                         local door = fpc(o, 'Door')
@@ -2045,6 +2255,48 @@ do
                     task.wait(0.08)
                 end
             end
+            local function shipClosedBox(box, root)
+                if not (box and box.Parent) then
+                    return
+                end
+
+                ensureAtStation(root)
+                NetworkService.StartDragging(box)
+
+                if box.Anchored then
+                    NetworkService.FireServer('UpdateProperty', box, 'Anchored', false)
+                end
+
+                NetworkService.FireServer('UpdateProperty', box, 'CFrame', BOX_TARGET_CF)
+
+                boxPtick = tick()
+            end
+            local function closeAndShipOpenBox(openFullBox, root)
+                if not (openFullBox and openFullBox.Parent) then
+                    return
+                end
+
+                ensureAtStation(root)
+                NetworkService.FireServer('CloseBox', openFullBox)
+
+                for _ = 1, 6 do
+                    if State.IsTerminated or openFullBox.Parent == nil then
+                        break
+                    end
+
+                    task.wait(0.04)
+                end
+
+                if State.IsTerminated then
+                    return
+                end
+
+                local _, _, nextFull = WorldTracker.FindBoxes()
+
+                if nextFull and nextFull.Parent and nextFull.Name == 'BoxClosed' and tick() - boxPtick > 0.5 then
+                    shipClosedBox(nextFull, root)
+                end
+            end
 
             function Boxer.Init()
                 boxPtick = 0
@@ -2083,18 +2335,9 @@ do
                 end
                 if fullBox and fullBox.Parent then
                     if fullBox.Name == 'BoxOpen' then
-                        ensureAtStation(root)
-                        NetworkService.FireServer('CloseBox', fullBox)
+                        closeAndShipOpenBox(fullBox, root)
                     elseif tick() - boxPtick > 0.8 then
-                        ensureAtStation(root)
-
-                        if fullBox.Anchored then
-                            NetworkService.FireServer('UpdateProperty', fullBox, 'Anchored', false)
-                        end
-
-                        NetworkService.FireServer('UpdateProperty', fullBox, 'CFrame', BOX_TARGET_CF)
-
-                        boxPtick = tick()
+                        shipClosedBox(fullBox, root)
                     end
                 end
                 if closedBox and closedBox.Parent and not openBox then
@@ -2134,6 +2377,22 @@ do
                     end
                     if openBox and openBox.Parent then
                         NetworkService.FireServer('UpdateProperty', openBox, 'Anchored', false)
+                    end
+
+                    local pizzaObj = openBox and openBox.Parent and State.FindFirstChild(openBox, 'Pizza')
+
+                    for _ = 1, 6 do
+                        if State.IsTerminated or not openBox.Parent or (pizzaObj and pizzaObj.Value ~= nil) then
+                            break
+                        end
+
+                        task.wait(0.04)
+
+                        pizzaObj = openBox.Parent and State.FindFirstChild(openBox, 'Pizza') or nil
+                    end
+
+                    if not State.IsTerminated and openBox.Parent and pizzaObj and pizzaObj.Value ~= nil then
+                        closeAndShipOpenBox(openBox, root)
                     end
                 end
             end
@@ -2432,13 +2691,24 @@ do
             local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
             local Delivery = {}
             local fpc = State.FindFirstChild
+            local MAX_BATCH_SIZE = 6
             local del = nil
             local delde = false
+            local delTimer = nil
 
+            local function cancelDelTimer()
+                if delTimer then
+                    pcall(task.cancel, delTimer)
+
+                    delTimer = nil
+                end
+            end
             local function syncActiveFlag()
-                State.HasActiveDelivery = (del ~= nil)
+                State.HasActiveDelivery = (del ~= nil) or (WorldTracker.FindOwnedDeliveryBox() ~= nil)
             end
             local function clearDelivery()
+                cancelDelTimer()
+
                 local character = State.Character
                 local player = State.Player
                 local backpack = fpc(player, 'Backpack')
@@ -2540,6 +2810,8 @@ do
                 end
 
                 if tool.Parent ~= character then
+                    cancelDelTimer()
+
                     del = nil
                     delde = false
 
@@ -2548,13 +2820,116 @@ do
                     delde = false
                 end
             end
+            local function pickupBatch(character, root, humanoid, backpack)
+                local ownedCount = WorldTracker.CountOwnedDeliveryBoxes()
+                local want = MAX_BATCH_SIZE - ownedCount
+
+                if want <= 0 then
+                    return
+                end
+
+                local candidates = WorldTracker.FindDeliveryBoxes(want)
+
+                if #candidates == 0 then
+                    return
+                end
+
+                local firstHandle = fpc(candidates[1], 'Handle')
+
+                if firstHandle then
+                    local safePos = firstHandle.Position + Vector3.new(0, 6, 0)
+
+                    if (root.Position - safePos).magnitude > 10 then
+                        NetworkService.SmoothTP(safePos)
+                        task.wait(0.06)
+                    end
+                end
+
+                pcall(function()
+                    if humanoid and humanoid.Parent then
+                        humanoid:UnequipTools()
+                    end
+                end)
+
+                local firetouchinterest = State.FireTouchInterest
+
+                for i = 1, #candidates do
+                    if State.IsTerminated or not root.Parent or WorldTracker.CountOwnedDeliveryBoxes() >= MAX_BATCH_SIZE then
+                        break
+                    end
+
+                    local box = candidates[i]
+
+                    if box.Parent == workspace then
+                        local handle = fpc(box, 'Handle')
+
+                        if handle then
+                            handle.CanCollide = false
+
+                            if firetouchinterest then
+                                firetouchinterest(handle, root, 0)
+                                task.wait(0.03)
+                                firetouchinterest(handle, root, 1)
+
+                                for _ = 1, 8 do
+                                    if State.IsTerminated or box.Parent == character or box.Parent == backpack or box.Parent ~= workspace then
+                                        break
+                                    end
+
+                                    task.wait(0.04)
+                                end
+
+                                if not State.IsTerminated and box.Parent == workspace and handle.Parent and root.Parent then
+                                    NetworkService.SmoothTP(handle.Position + Vector3.new(0, 3.5, 0))
+                                    firetouchinterest(handle, root, 0)
+                                    task.wait(0.03)
+                                    firetouchinterest(handle, root, 1)
+
+                                    for _ = 1, 8 do
+                                        if State.IsTerminated or box.Parent == character or box.Parent == backpack or box.Parent ~= workspace then
+                                            break
+                                        end
+
+                                        task.wait(0.04)
+                                    end
+                                end
+                            else
+                                NetworkService.SmoothTP(handle.Position + Vector3.new(0, 2, 0))
+
+                                if handle.Parent and root.Parent then
+                                    handle.CFrame = root.CFrame
+                                end
+
+                                for _ = 1, 10 do
+                                    if State.IsTerminated or box.Parent == character or box.Parent == backpack or box.Parent ~= workspace then
+                                        break
+                                    end
+
+                                    task.wait(0.05)
+                                end
+                            end
+                            if box.Parent == character and humanoid and humanoid.Parent then
+                                pcall(function()
+                                    humanoid:UnequipTools()
+                                end)
+                            end
+
+                            task.wait(0.05)
+                        end
+                    end
+                end
+            end
 
             function Delivery.Init()
+                cancelDelTimer()
+
                 del = nil
                 delde = false
 
                 syncActiveFlag()
                 State.RegisterCleanup(function()
+                    cancelDelTimer()
+
                     del = nil
                     delde = false
                     State.HasActiveDelivery = false
@@ -2576,6 +2951,8 @@ do
                 local backpack = fpc(State.Player, 'Backpack')
 
                 if del and del.Parent == nil then
+                    cancelDelTimer()
+
                     del = nil
                     delde = false
 
@@ -2586,10 +2963,20 @@ do
 
                 if owned then
                     if del ~= owned then
+                        cancelDelTimer()
+
                         del = owned
                         delde = false
 
                         syncActiveFlag()
+
+                        local targetDel = owned
+
+                        delTimer = task.delay(6, function()
+                            if not State.IsTerminated and del == targetDel then
+                                clearDelivery()
+                            end
+                        end)
                     end
                     if del.Parent == backpack then
                         equipFromBackpack(del, character, humanoid)
@@ -2600,75 +2987,44 @@ do
 
                     return
                 end
-                if del and del.Parent ~= character and del.Parent ~= backpack then
+                if del then
+                    cancelDelTimer()
+
                     del = nil
                     delde = false
 
                     syncActiveFlag()
                 end
-                if del == nil then
-                    local newDel = WorldTracker.FindFirstDeliveryBox()
 
-                    if not newDel then
-                        return
-                    end
+                pickupBatch(character, root, humanoid, backpack)
 
-                    local handle = fpc(newDel, 'Handle')
+                if State.IsTerminated then
+                    return
+                end
 
-                    if not handle then
-                        return
-                    end
+                owned = WorldTracker.FindOwnedDeliveryBox()
 
-                    del = newDel
+                if owned then
+                    cancelDelTimer()
+
+                    del = owned
                     delde = false
 
                     syncActiveFlag()
 
-                    local targetDel = del
+                    local targetDel = owned
 
-                    if (root.Position - handle.Position).magnitude > 4 then
-                        NetworkService.SmoothTP(handle.Position + Vector3.new(0, 2, 0))
-                    end
-
-                    handle.CanCollide = false
-
-                    local firetouchinterest = State.FireTouchInterest
-
-                    if firetouchinterest and root.Parent then
-                        firetouchinterest(handle, root, 0)
-                        task.wait()
-                        firetouchinterest(handle, root, 1)
-                    end
-                    if handle.Parent and root.Parent then
-                        handle.CFrame = root.CFrame
-                    end
-
-                    for _ = 1, 20 do
-                        if State.IsTerminated or del.Parent == character or del.Parent == backpack or del.Parent == nil then
-                            break
+                    delTimer = task.delay(6, function()
+                        if not State.IsTerminated and del == targetDel then
+                            clearDelivery()
                         end
+                    end)
 
-                        task.wait(0.05)
+                    if del.Parent == backpack then
+                        equipFromBackpack(del, character, humanoid)
                     end
-
-                    if del.Parent == character or del.Parent == backpack then
-                        task.delay(6, function()
-                            if not State.IsTerminated and del == targetDel then
-                                clearDelivery()
-                            end
-                        end)
-
-                        if del.Parent == backpack then
-                            equipFromBackpack(del, character, humanoid)
-                        end
-                        if not State.IsTerminated and del and del.Parent == character and not delde then
-                            deliverEquippedTool(del, character, root)
-                        end
-                    else
-                        del = nil
-                        delde = false
-
-                        syncActiveFlag()
+                    if not State.IsTerminated and del and del.Parent == character and not delde then
+                        deliverEquippedTool(del, character, root)
                     end
                 end
             end
