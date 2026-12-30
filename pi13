@@ -1303,7 +1303,7 @@ do
                     return false
                 end
 
-                return WorldTracker.FindDeliveryTarget(v) ~= nil
+                return true
             end
 
             function WorldTracker.FindOwnedDeliveryBox()
@@ -2670,24 +2670,17 @@ do
             local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
             local Delivery = {}
             local fpc = State.FindFirstChild
-            local MAX_BATCH_SIZE = 6
+            local MAX_BATCH_SIZE = 3
             local SAFE_DELIVERY_POS = Vector3.new(64, 4, -22)
             local del = nil
             local delde = false
-            local delTimer = nil
+            local delToken = 0
 
-            local function cancelDelTimer()
-                if delTimer then
-                    pcall(task.cancel, delTimer)
-
-                    delTimer = nil
-                end
-            end
             local function syncActiveFlag()
                 State.HasActiveDelivery = (del ~= nil) or (WorldTracker.FindOwnedDeliveryBox() ~= nil)
             end
             local function clearDelivery()
-                cancelDelTimer()
+                delToken = delToken + 1
 
                 local character = State.Character
                 local player = State.Player
@@ -2757,32 +2750,22 @@ do
                 delde = true
 
                 NetworkService.SmoothTP(target.Position + Vector3.new(0, 2, 0))
+                task.wait(0.1)
 
                 local firetouchinterest = State.FireTouchInterest
 
-                for _ = 1, 3 do
+                for _ = 1, 2 do
                     if State.IsTerminated or tool.Parent ~= character or not target.Parent or not root.Parent then
                         break
                     end
-
-                    local handle = fpc(tool, 'Handle')
-
                     if firetouchinterest then
-                        firetouchinterest(target, root, 0)
-
-                        if handle then
-                            firetouchinterest(target, handle, 0)
-                        end
-
-                        task.wait(0.05)
-                        firetouchinterest(target, root, 1)
-
-                        if handle then
-                            firetouchinterest(target, handle, 1)
-                        end
+                        pcall(function()
+                            firetouchinterest(target, root, 0)
+                            firetouchinterest(target, root, 1)
+                        end)
                     end
 
-                    task.wait(0.1)
+                    task.wait(0.2)
 
                     if tool.Parent ~= character then
                         break
@@ -2790,8 +2773,7 @@ do
                 end
 
                 if tool.Parent ~= character then
-                    cancelDelTimer()
-
+                    delToken = delToken + 1
                     del = nil
                     delde = false
 
@@ -2866,21 +2848,19 @@ do
                             end)
                         end
 
-                        task.wait(0.03)
+                        task.wait(0.08)
                     end
                 end
             end
 
             function Delivery.Init()
-                cancelDelTimer()
-
+                delToken = delToken + 1
                 del = nil
                 delde = false
 
                 syncActiveFlag()
                 State.RegisterCleanup(function()
-                    cancelDelTimer()
-
+                    delToken = delToken + 1
                     del = nil
                     delde = false
                     State.HasActiveDelivery = false
@@ -2902,8 +2882,7 @@ do
                 local backpack = fpc(State.Player, 'Backpack')
 
                 if del and del.Parent == nil then
-                    cancelDelTimer()
-
+                    delToken = delToken + 1
                     del = nil
                     delde = false
 
@@ -2914,7 +2893,9 @@ do
 
                 if owned then
                     if del ~= owned then
-                        cancelDelTimer()
+                        delToken = delToken + 1
+
+                        local token = delToken
 
                         del = owned
                         delde = false
@@ -2923,8 +2904,8 @@ do
 
                         local targetDel = owned
 
-                        delTimer = task.delay(6, function()
-                            if not State.IsTerminated and del == targetDel then
+                        task.delay(6, function()
+                            if not State.IsTerminated and delToken == token and del == targetDel then
                                 clearDelivery()
                             end
                         end)
@@ -2939,8 +2920,7 @@ do
                     return
                 end
                 if del then
-                    cancelDelTimer()
-
+                    delToken = delToken + 1
                     del = nil
                     delde = false
 
@@ -2956,7 +2936,9 @@ do
                 owned = WorldTracker.FindOwnedDeliveryBox()
 
                 if owned then
-                    cancelDelTimer()
+                    delToken = delToken + 1
+
+                    local token = delToken
 
                     del = owned
                     delde = false
@@ -2965,8 +2947,8 @@ do
 
                     local targetDel = owned
 
-                    delTimer = task.delay(6, function()
-                        if not State.IsTerminated and del == targetDel then
+                    task.delay(6, function()
+                        if not State.IsTerminated and delToken == token and del == targetDel then
                             clearDelivery()
                         end
                     end)
