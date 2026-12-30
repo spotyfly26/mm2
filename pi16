@@ -146,6 +146,8 @@ do
             State.SetReadonly = type(setreadonly) == 'function' and setreadonly or nil
             State.MakeWriteable = type(make_writeable) == 'function' and make_writeable or nil
             State.NewCClosure = type(newcclosure) == 'function' and newcclosure or nil
+            State.GetThreadIdentity = (type(getthreadidentity) == 'function' and getthreadidentity) or (type(getidentity) == 'function' and getidentity) or nil
+            State.SetThreadIdentity = (type(setthreadidentity) == 'function' and setthreadidentity) or (type(setidentity) == 'function' and setidentity) or nil
 
             local okVim, vim = pcall(function()
                 return State.CloneRef(game:GetService('VirtualInputManager'))
@@ -294,22 +296,137 @@ do
             local NetworkService = {}
             local warnedRemotes = {}
 
+            local function safeRequire(mod)
+                if not (mod and mod:IsA('ModuleScript')) then
+                    return nil
+                end
+
+                local ok, res = pcall(require, mod)
+
+                if ok then
+                    return res
+                end
+                if State.SetThreadIdentity then
+                    local oldId = nil
+
+                    if State.GetThreadIdentity then
+                        local okId, id = pcall(State.GetThreadIdentity)
+
+                        if okId and type(id) == 'number' then
+                            oldId = id
+                        end
+                    end
+
+                    pcall(State.SetThreadIdentity, 2)
+
+                    local ok2, res2 = pcall(require, mod)
+
+                    if type(oldId) == 'number' then
+                        pcall(State.SetThreadIdentity, oldId)
+                    end
+                    if ok2 then
+                        return res2
+                    end
+                end
+
+                return nil
+            end
+            local function buildDirectNetworkFallback()
+                local comm = State.Services.ReplicatedStorage:FindFirstChild('Communication')
+                local eventsFolder = comm and comm:FindFirstChild('Events')
+                local funcsFolder = comm and comm:FindFirstChild('Functions')
+
+                if not (eventsFolder and funcsFolder) then
+                    return nil
+                end
+
+                local events = eventsFolder:GetChildren()
+                local funcs = funcsFolder:GetChildren()
+
+                if #events < 14 or #funcs < 2 then
+                    return nil
+                end
+
+                local eventMap = {
+                    OrderComplete = events[7],
+                    AddIngredientToPizza = events[8],
+                    AssignPizzaToBox = events[11],
+                    CloseBox = events[12],
+                    AddPizzaToBackpack = events[13],
+                    UpdateProperty = events[14],
+                }
+                local funcMap = {
+                    SquishDough = funcs[1],
+                    OpenBox = funcs[2],
+                }
+
+                for _, remote in pairs(eventMap)do
+                    if not (remote and remote:IsA('RemoteEvent')) then
+                        return nil
+                    end
+                end
+                for _, remote in pairs(funcMap)do
+                    if not (remote and remote:IsA('RemoteEvent')) then
+                        return nil
+                    end
+                end
+
+                local reqId = 0
+
+                return {
+                    BindEvents = function() end,
+                    GetRemoteFunction = function(_, name)
+                        return funcMap[name]
+                    end,
+                    FireServer = function(_, name, ...)
+                        local ev = eventMap[name]
+
+                        if ev then
+                            ev:FireServer(...)
+
+                            return
+                        end
+
+                        local fn = funcMap[name]
+
+                        if fn then
+                            reqId = (reqId + 1) % 256
+
+                            fn:FireServer(string.char(reqId), ...)
+                        end
+                    end,
+                    InvokeServer = function(_, name, ...)
+                        local fn = funcMap[name]
+
+                        if fn then
+                            reqId = (reqId + 1) % 256
+
+                            fn:FireServer(string.char(reqId), ...)
+
+                            return true
+                        end
+
+                        local ev = eventMap[name]
+
+                        if ev then
+                            ev:FireServer(...)
+
+                            return true
+                        end
+
+                        return nil
+                    end,
+                }
+            end
             local function isNetworkTable(t)
                 return type(t) == 'table' and rawget(t, 'FireServer') ~= nil and rawget(t, 'BindEvents') ~= nil
             end
             local function resolveNetwork()
-                local okMod, mod = pcall(function()
-                    local libFolder = State.Services.ReplicatedStorage:FindFirstChild('LibraryFolder')
-                    local netInst = libFolder and libFolder:FindFirstChild('Network')
+                local libFolder = State.Services.ReplicatedStorage:FindFirstChild('LibraryFolder')
+                local netInst = libFolder and libFolder:FindFirstChild('Network')
+                local mod = safeRequire(netInst)
 
-                    if netInst and netInst:IsA('ModuleScript') then
-                        return require(netInst)
-                    end
-
-                    return nil
-                end)
-
-                if okMod and isNetworkTable(mod) then
+                if isNetworkTable(mod) then
                     return mod
                 end
                 if State.GetGC then
@@ -355,6 +472,12 @@ do
                     end
                 end
 
+                local okDirect, directNet = pcall(buildDirectNetworkFallback)
+
+                if okDirect and isNetworkTable(directNet) then
+                    return directNet
+                end
+
                 return nil
             end
 
@@ -372,7 +495,11 @@ do
                 end
 
                 pcall(function()
-                    State.UtilityModule = require(State.Services.ReplicatedStorage.LibraryFolder.Utilities.Utility)
+                    local libFolder = State.Services.ReplicatedStorage:FindFirstChild('LibraryFolder')
+                    local utilsFolder = libFolder and libFolder:FindFirstChild('Utilities')
+                    local utilityInst = utilsFolder and utilsFolder:FindFirstChild('Utility')
+
+                    State.UtilityModule = safeRequire(utilityInst)
                 end)
 
                 State.Network = resolveNetwork()
