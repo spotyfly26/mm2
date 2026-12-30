@@ -1,0 +1,3231 @@
+--!nocheck
+local __DARKLUA_BUNDLE_MODULES = {cache = {}}
+
+do
+    do
+        local function __modImpl()
+            local Config = {}
+
+            Config.FILE_NAME = 'PizzaFarm.txt'
+            Config.DEFAULTS = {
+                refill_at = 30,
+                refill_end = 90,
+                stay_in_kitchen = true,
+            }
+
+            function Config.CloneDefaults()
+                local copy = {}
+
+                for k, v in pairs(Config.DEFAULTS)do
+                    copy[k] = v
+                end
+
+                return copy
+            end
+            function Config.Clamp(value, minVal, maxVal)
+                if value < minVal then
+                    return minVal
+                end
+                if value > maxVal then
+                    return maxVal
+                end
+
+                return value
+            end
+            function Config.SanitizeRefillText(newText, oldText)
+                if #newText > 2 or newText:match('%D') then
+                    return oldText
+                end
+
+                return newText
+            end
+            function Config.ParseRefillNumber(text, fallback)
+                local num = tonumber(text)
+
+                if num then
+                    return num
+                end
+
+                return fallback
+            end
+            function Config.NormalizeSettings(settings)
+                local refillAt = Config.Clamp(tonumber(settings.refill_at) or Config.DEFAULTS.refill_at, 0, 98)
+                local refillEnd = Config.Clamp(tonumber(settings.refill_end) or Config.DEFAULTS.refill_end, 1, 99)
+
+                if refillAt >= refillEnd then
+                    refillEnd = Config.Clamp(refillAt + 1, 1, 99)
+                end
+
+                settings.refill_at = refillAt
+                settings.refill_end = refillEnd
+                settings.stay_in_kitchen = settings.stay_in_kitchen and true or false
+
+                return settings
+            end
+            function Config.Load(httpService)
+                local settings = Config.CloneDefaults()
+
+                if readfile then
+                    pcall(function()
+                        local new = httpService:JSONDecode(readfile(Config.FILE_NAME))
+                        local doOverwrite = false
+
+                        for k, _ in pairs(new)do
+                            if settings[k] == nil then
+                                doOverwrite = true
+                                new[k] = nil
+                            end
+                        end
+                        for k, v in pairs(settings)do
+                            if new[k] == nil then
+                                doOverwrite = true
+                                new[k] = v
+                            end
+                        end
+
+                        if doOverwrite then
+                            warn('Settings overwritten')
+
+                            if writefile then
+                                writefile(Config.FILE_NAME, httpService:JSONEncode(new))
+                            end
+                        end
+
+                        settings = new
+                    end)
+                end
+
+                return Config.NormalizeSettings(settings)
+            end
+            function Config.Save(httpService, settings)
+                if writefile then
+                    writefile(Config.FILE_NAME, httpService:JSONEncode(settings))
+
+                    return true
+                end
+
+                return false
+            end
+
+            return Config
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.a()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.a
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.a = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local Config = __DARKLUA_BUNDLE_MODULES.a()
+            local State = {}
+
+            State.Env = (type(getgenv) == 'function' and getgenv()) or _G
+            State.CloneRef = (type(cloneref) == 'function' and cloneref) or function(
+                obj
+            )
+                return obj
+            end
+            State.FireTouchInterest = type(firetouchinterest) == 'function' and firetouchinterest or nil
+            State.FireSignal = type(firesignal) == 'function' and firesignal or nil
+            State.GetReg = getreg or (debug and debug.getregistry) or nil
+            State.GetConnections = type(getconnections) == 'function' and getconnections or nil
+            State.GetRawMetatable = type(getrawmetatable) == 'function' and getrawmetatable or nil
+            State.SetReadonly = type(setreadonly) == 'function' and setreadonly or nil
+            State.MakeWriteable = type(make_writeable) == 'function' and make_writeable or nil
+            State.NewCClosure = type(newcclosure) == 'function' and newcclosure or nil
+
+            local okVim, vim = pcall(function()
+                return State.CloneRef(game:GetService('VirtualInputManager'))
+            end)
+
+            State.Services = {
+                Players = State.CloneRef(game:GetService('Players')),
+                ReplicatedStorage = State.CloneRef(game:GetService('ReplicatedStorage')),
+                GuiService = State.CloneRef(game:GetService('GuiService')),
+                VirtualInputManager = okVim and vim or nil,
+                VirtualUser = State.CloneRef(game:GetService('VirtualUser')),
+                HttpService = State.CloneRef(game:GetService('HttpService')),
+                ScriptContext = State.CloneRef(game:GetService('ScriptContext')),
+                StarterGui = State.CloneRef(game:GetService('StarterGui')),
+            }
+            State.Player = State.Services.Players.LocalPlayer
+            State.FindFirstChild = game.FindFirstChild
+            State.Rng = Random.new()
+            State.SETTINGS = Config.CloneDefaults()
+            State.Roles = {
+                Cashier = true,
+                Boxer = true,
+                Cook = true,
+                Supplier = true,
+                Delivery = true,
+            }
+            State.SupplyCounts = {
+                TomatoSauce = 99,
+                Cheese = 99,
+                Sausage = 99,
+                Pepperoni = 99,
+                Dough = 99,
+                Box = 99,
+                Dew = 99,
+            }
+            State.IsTerminated = false
+            State.HasActiveDelivery = false
+            State.Network = nil
+            State.UtilityModule = nil
+            State.Character = nil
+            State.Root = nil
+            State.Humanoid = nil
+            State.OnTerminate = nil
+            State.OnSaveSettings = nil
+            State.OnEventTagsChanged = nil
+
+            local connections = {}
+            local cleanups = {}
+
+            function State.RegisterConnection(conn)
+                if conn then
+                    connections[#connections + 1] = conn
+
+                    if type(State.Env._PizzaFarmConns) ~= 'table' then
+                        State.Env._PizzaFarmConns = {}
+                    end
+
+                    State.Env._PizzaFarmConns[#State.Env._PizzaFarmConns + 1] = conn
+                end
+
+                return conn
+            end
+            function State.RegisterCleanup(fn)
+                if type(fn) == 'function' then
+                    cleanups[#cleanups + 1] = fn
+                end
+            end
+            function State.DisconnectAll()
+                for i = #connections, 1, -1 do
+                    local conn = connections[i]
+
+                    if conn then
+                        pcall(function()
+                            conn:Disconnect()
+                        end)
+                    end
+
+                    connections[i] = nil
+                end
+
+                if type(State.Env._PizzaFarmConns) == 'table' then
+                    for i = #State.Env._PizzaFarmConns, 1, -1 do
+                        local conn = State.Env._PizzaFarmConns[i]
+
+                        if conn then
+                            pcall(function()
+                                conn:Disconnect()
+                            end)
+                        end
+
+                        State.Env._PizzaFarmConns[i] = nil
+                    end
+                end
+            end
+            function State.RunCleanup()
+                if State.IsTerminated then
+                    return
+                end
+
+                State.IsTerminated = true
+                State.Env.Mainloop = false
+                State.Env.StartRefil = false
+
+                for i = #cleanups, 1, -1 do
+                    local fn = cleanups[i]
+
+                    cleanups[i] = nil
+
+                    if fn then
+                        pcall(fn)
+                    end
+                end
+
+                State.DisconnectAll()
+            end
+
+            return State
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.b()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.b
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.b = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local NetworkService = {}
+
+            function NetworkService.Init()
+                if State.GetConnections then
+                    for _, c in next, State.GetConnections(State.Services.ScriptContext.Error)do
+                        c:Disable()
+                    end
+                end
+
+                pcall(function()
+                    State.UtilityModule = require(State.Services.ReplicatedStorage.LibraryFolder.Utilities.Utility)
+                end)
+
+                local reg = State.GetReg()
+
+                for i = 1, #reg do
+                    local f = reg[i]
+
+                    if type(f) == 'table' and rawget(f, 'FireServer') and rawget(f, 'BindEvents') then
+                        State.Network = f
+
+                        break
+                    end
+                end
+
+                if State.GetRawMetatable and not State.Env._PizzaFarmCameraHooked then
+                    local mt = State.GetRawMetatable(game)
+
+                    if State.SetReadonly then
+                        State.SetReadonly(mt, false)
+                    elseif State.MakeWriteable then
+                        State.MakeWriteable(mt)
+                    end
+
+                    local old__newindex = mt.__newindex
+
+                    if State.NewCClosure then
+                        mt.__newindex = State.NewCClosure(function(t, k, v)
+                            if t == workspace.CurrentCamera and tostring(getfenv(2).script) == 'LocalMain' then
+                                return
+                            end
+
+                            return old__newindex(t, k, v)
+                        end)
+                    else
+                        mt.__newindex = function(t, k, v)
+                            if t == workspace.CurrentCamera and tostring(getfenv(2).script) == 'LocalMain' then
+                                return
+                            end
+
+                            return old__newindex(t, k, v)
+                        end
+                    end
+
+                    State.Env._PizzaFarmCameraHooked = true
+                end
+
+                local realignFolder = workspace:FindFirstChild('Main') and workspace.Main:FindFirstChild('RealignCamera')
+
+                if realignFolder then
+                    local existing = realignFolder:FindFirstChild('RealignCamera')
+
+                    if existing then
+                        existing:Destroy()
+                    end
+
+                    Instance.new('BindableEvent', realignFolder).Name = 'RealignCamera'
+                end
+
+                assert(State.Network, 'failed to find network')
+                State.RegisterCleanup(function()
+                    State.Network = nil
+                    State.UtilityModule = nil
+                end)
+            end
+            function NetworkService.FireServer(...)
+                if State.IsTerminated or not State.Network then
+                    return
+                end
+
+                return State.Network:FireServer(...)
+            end
+            function NetworkService.SmoothTP(pos)
+                pcall(function()
+                    local humanoid = State.Humanoid
+                    local root = State.Root
+
+                    if humanoid and humanoid.Parent and humanoid.Sit then
+                        humanoid.Sit = false
+                    end
+                    if State.UtilityModule and humanoid and humanoid.Parent then
+                        State.UtilityModule.TeleportHumanoid(nil, humanoid, pos)
+                    elseif root and root.Parent then
+                        root.CFrame = CFrame.new(pos)
+                    end
+                end)
+            end
+
+            return NetworkService
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.c()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.c
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.c = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local CharacterService = {}
+            local walkSpeedConn = nil
+            local lastRestoreTick = 0
+
+            local function onCharacterAdded(char)
+                if State.IsTerminated or not char then
+                    return
+                end
+                if walkSpeedConn then
+                    pcall(function()
+                        walkSpeedConn:Disconnect()
+                    end)
+
+                    walkSpeedConn = nil
+                end
+
+                local root = char:WaitForChild('HumanoidRootPart', 10)
+                local hum = char:WaitForChild('Humanoid', 10)
+
+                if State.IsTerminated or not root or not hum then
+                    return
+                end
+
+                State.Character = char
+                State.Root = root
+                State.Humanoid = hum
+                lastRestoreTick = 0
+                walkSpeedConn = State.RegisterConnection(hum:GetPropertyChangedSignal('WalkSpeed'):Connect(function(
+                )
+                    if State.IsTerminated or not State.HasActiveDelivery or not (hum and hum.Parent) then
+                        return
+                    end
+                    if hum.WalkSpeed < 16 and (tick() - lastRestoreTick > 0.25) then
+                        lastRestoreTick = tick()
+                        hum.WalkSpeed = 16
+                    end
+                end))
+
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+            end
+
+            function CharacterService.Init()
+                onCharacterAdded(State.Player.Character or State.Player.CharacterAdded:Wait())
+                State.RegisterConnection(State.Player.CharacterAdded:Connect(onCharacterAdded))
+                State.RegisterCleanup(function()
+                    if walkSpeedConn then
+                        pcall(function()
+                            walkSpeedConn:Disconnect()
+                        end)
+
+                        walkSpeedConn = nil
+                    end
+
+                    local hum = State.Humanoid
+
+                    if hum and hum.Parent then
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+                    end
+
+                    State.Character = nil
+                    State.Root = nil
+                    State.Humanoid = nil
+                    lastRestoreTick = 0
+                end)
+            end
+            function CharacterService.IsAlive()
+                local character = State.Character
+                local root = State.Root
+                local humanoid = State.Humanoid
+
+                return character and character.Parent and root and root.Parent and humanoid and humanoid.Parent and humanoid.Health > 0
+            end
+
+            return CharacterService
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.d()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.d
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.d = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local WorldTracker = {}
+            local fpc = State.FindFirstChild
+
+            WorldTracker.ORDER_DICT = {
+                ['3540529228'] = 'Cheese',
+                ['3540530535'] = 'Sausage',
+                ['3540529917'] = 'Pepperoni',
+                ['2512571151'] = 'Dew',
+                ['2512441325'] = 'Dew',
+            }
+            WorldTracker.DECAL_TO_SUPPLY = {
+                ['11751455515'] = 'Pepperoni',
+                ['11751455182'] = 'TomatoSauce',
+                ['11751455256'] = 'Sausage',
+                ['11751455695'] = 'Dough',
+                ['11751455776'] = 'Cheese',
+                ['11751455369'] = 'Box',
+                ['11874352009'] = 'Dew',
+                ['11751556059'] = 'Dew',
+            }
+            WorldTracker.BCOLOR_TO_SUPPLY = {
+                ['Dark orange'] = 'Sausage',
+                ['Bright blue'] = 'Pepperoni',
+                ['Bright yellow'] = 'Cheese',
+                ['Bright red'] = 'TomatoSauce',
+                ['Dark green'] = 'Dew',
+                ['Navy blue'] = 'Dew',
+                ['Brick yellow'] = 'Dough',
+                ['Light stone grey'] = 'Box',
+                ['Really black'] = 'Dew',
+            }
+
+            local supplyButtons = {}
+            local doubleTimeObj = nil
+            local neonTimeObj = nil
+
+            local function isDraggedByOther(obj)
+                local dragger = fpc(obj, 'CurrentDragger')
+
+                return dragger and dragger.Value and dragger.Value ~= State.Player or false
+            end
+            local function matchDecalInContainer(container)
+                if not container then
+                    return nil
+                end
+                if container:IsA('Decal') then
+                    local id = tostring(container.Texture):match('%d+$')
+
+                    if id and WorldTracker.DECAL_TO_SUPPLY[id] then
+                        return WorldTracker.DECAL_TO_SUPPLY[id]
+                    end
+                elseif container:IsA('ImageLabel') then
+                    local id = tostring(container.Image):match('%d+$')
+
+                    if id and WorldTracker.DECAL_TO_SUPPLY[id] then
+                        return WorldTracker.DECAL_TO_SUPPLY[id]
+                    end
+                end
+
+                local desc = container:GetDescendants()
+
+                for i = 1, #desc do
+                    local d = desc[i]
+
+                    if d:IsA('Decal') then
+                        local id = tostring(d.Texture):match('%d+$')
+
+                        if id and WorldTracker.DECAL_TO_SUPPLY[id] then
+                            return WorldTracker.DECAL_TO_SUPPLY[id]
+                        end
+                    elseif d:IsA('ImageLabel') then
+                        local id = tostring(d.Image):match('%d+$')
+
+                        if id and WorldTracker.DECAL_TO_SUPPLY[id] then
+                            return WorldTracker.DECAL_TO_SUPPLY[id]
+                        end
+                    end
+                end
+
+                return nil
+            end
+
+            function WorldTracker.IdentifySupply(obj)
+                if not obj then
+                    return nil
+                end
+                if obj.Name == 'MountainDew' or (obj.Parent and obj.Parent.Name == 'MountainDew') then
+                    return 'Dew'
+                end
+
+                local byDecal = matchDecalInContainer(obj)
+
+                if byDecal then
+                    return byDecal
+                end
+                if obj.Name == 'Unpressed' and obj.Parent then
+                    byDecal = matchDecalInContainer(obj.Parent)
+
+                    if byDecal then
+                        return byDecal
+                    end
+                end
+                if obj:IsA('BasePart') then
+                    return WorldTracker.BCOLOR_TO_SUPPLY[obj.BrickColor.Name]
+                end
+
+                return nil
+            end
+            function WorldTracker.IsEventActive(obj)
+                if not obj then
+                    return false
+                end
+
+                local val = obj.Value
+
+                return val == true or (type(val) == 'number' and val > 0)
+            end
+            function WorldTracker.GetEventTags()
+                local tags = {}
+
+                if WorldTracker.IsEventActive(doubleTimeObj) then
+                    tags[#tags + 1] = '[2X]'
+                end
+                if WorldTracker.IsEventActive(neonTimeObj) then
+                    tags[#tags + 1] = '[NEON]'
+                end
+
+                return tags
+            end
+
+            local function notifyEventTags()
+                if State.IsTerminated then
+                    return
+                end
+                if State.OnEventTagsChanged then
+                    State.OnEventTagsChanged(WorldTracker.GetEventTags())
+                end
+            end
+            local function findSupplyCounterLabel(countersFolder, supplyName)
+                local targetName = (supplyName == 'Dew') and 'CounterMountainDew' or ('Counter' .. supplyName)
+                local models = countersFolder:GetChildren()
+
+                for i = 1, #models do
+                    local m = models[i]
+                    local counter = fpc(m, targetName)
+
+                    if counter then
+                        local a = fpc(counter, 'a')
+                        local sg = a and fpc(a, 'SG')
+                        local lbl = sg and fpc(sg, 'Counter')
+
+                        if lbl and lbl:IsA('TextLabel') then
+                            return lbl
+                        end
+                    end
+                end
+
+                return nil
+            end
+
+            function WorldTracker.Init()
+                local globalData = State.Services.ReplicatedStorage:FindFirstChild('GlobalData')
+
+                doubleTimeObj = globalData and globalData:FindFirstChild('DoubleTime')
+                neonTimeObj = globalData and globalData:FindFirstChild('NeonTime')
+
+                if doubleTimeObj then
+                    State.RegisterConnection(doubleTimeObj.Changed:Connect(notifyEventTags))
+                end
+                if neonTimeObj then
+                    State.RegisterConnection(neonTimeObj.Changed:Connect(notifyEventTags))
+                end
+
+                local countersFolder = workspace:WaitForChild('SupplyCounters', 10)
+
+                if countersFolder then
+                    for name in pairs(State.SupplyCounts)do
+                        local lbl = findSupplyCounterLabel(countersFolder, name)
+
+                        if lbl then
+                            State.SupplyCounts[name] = tonumber(lbl.Text) or State.SupplyCounts[name]
+
+                            State.RegisterConnection(lbl:GetPropertyChangedSignal('Text'):Connect(function(
+                            )
+                                if State.IsTerminated then
+                                    return
+                                end
+
+                                local v = tonumber(lbl.Text)
+
+                                if v then
+                                    State.SupplyCounts[name] = v
+                                end
+                            end))
+                        end
+                    end
+                end
+
+                supplyButtons = {}
+
+                local buttonsFolder = workspace:WaitForChild('SupplyButtons', 10)
+
+                if buttonsFolder then
+                    local children = buttonsFolder:GetChildren()
+
+                    for i = 1, #children do
+                        local v = children[i]
+                        local unpressed = fpc(v, 'Unpressed')
+
+                        if unpressed and unpressed:IsA('BasePart') then
+                            local supplyName = WorldTracker.IdentifySupply(unpressed) or WorldTracker.IdentifySupply(v)
+
+                            supplyButtons[#supplyButtons + 1] = {
+                                Part = unpressed,
+                                Supply = supplyName,
+                            }
+                        end
+                    end
+
+                    table.sort(supplyButtons, function(a, b)
+                        return a.Part.Position.X < b.Part.Position.X
+                    end)
+                end
+
+                State.RegisterCleanup(function()
+                    supplyButtons = {}
+                    doubleTimeObj = nil
+                    neonTimeObj = nil
+                end)
+            end
+            function WorldTracker.GetSupplyButtons()
+                return supplyButtons
+            end
+            function WorldTracker.GetCustomerCorrectDialog(c)
+                local head = fpc(c, 'Head')
+                local dialogObj = head and fpc(head, 'Dialog')
+                local correct = dialogObj and fpc(dialogObj, 'Correct')
+
+                if correct then
+                    local ok, rd = pcall(function()
+                        return correct.ResponseDialog
+                    end)
+
+                    return correct, (ok and type(rd) == 'string' and rd) or ''
+                end
+
+                local rightOrderObj = fpc(c, 'RightOrder')
+                local roTarget = rightOrderObj and rightOrderObj.Value
+
+                if typeof(roTarget) == 'Instance' then
+                    local ok, rd = pcall(function()
+                        return roTarget.ResponseDialog
+                    end)
+
+                    if ok and type(rd) == 'string' and rd ~= '' then
+                        return roTarget, rd
+                    end
+                end
+
+                return nil, ''
+            end
+            function WorldTracker.FindFirstCustomer(ignoreMap, cooldownSec)
+                local customersFolder = fpc(workspace, 'Customers')
+
+                if not customersFolder then
+                    return nil
+                end
+
+                local now = tick()
+                local cd = cooldownSec or 1.5
+                local x2, normal
+                local children = customersFolder:GetChildren()
+
+                for i = 1, #children do
+                    local c = children[i]
+
+                    if ignoreMap and ignoreMap[c] and (now - ignoreMap[c]) < cd then
+                        continue
+                    end
+
+                    local head = fpc(c, 'Head')
+                    local hum = fpc(c, 'Humanoid')
+
+                    if head and hum and head.CFrame.Z < 102 then
+                        local inUse = fpc(head, 'InUse')
+
+                        if inUse and inUse.Value == true then
+                            continue
+                        end
+
+                        local correct = WorldTracker.GetCustomerCorrectDialog(c)
+
+                        if correct and ((hum.SeatPart and hum.SeatPart.Anchored) or (hum.SeatPart == nil and math.abs(head.Velocity.Z) < 0.0001)) then
+                            if fpc(head, 'X10') then
+                                return c
+                            elseif not x2 and fpc(head, 'X2') then
+                                x2 = c
+                            elseif not normal then
+                                normal = c
+                            end
+                        end
+                    end
+                end
+
+                return x2 or normal
+            end
+            function WorldTracker.FindBoxes()
+                local allBox = fpc(workspace, 'AllBox')
+
+                if not allBox then
+                    return nil, nil, nil
+                end
+
+                local c, o, f
+                local children = allBox:GetChildren()
+
+                for i = 1, #children do
+                    local b = children[i]
+
+                    if not isDraggedByOther(b) then
+                        local hasPizza = fpc(b, 'HasPizzaInside')
+                        local pizzaObj = fpc(b, 'Pizza')
+
+                        if hasPizza or pizzaObj then
+                            if c == nil and b.Name == 'BoxClosed' and hasPizza and b.Anchored == false and not hasPizza.Value then
+                                c = b
+                            elseif o == nil and b.Name == 'BoxOpen' and pizzaObj and b.Anchored == false and not pizzaObj.Value then
+                                o = b
+                            elseif f == nil and ((b.Name == 'BoxOpen' and pizzaObj and pizzaObj.Value) or (b.Name == 'BoxClosed' and hasPizza and hasPizza.Value)) then
+                                f = b
+                            end
+                            if c and o and f then
+                                return c, o, f
+                            end
+                        end
+                    end
+                end
+
+                return c, o, f
+            end
+            function WorldTracker.FindBoxingFoods()
+                local boxingRoom = fpc(workspace, 'BoxingRoom')
+
+                if not boxingRoom then
+                    return nil, nil
+                end
+
+                local p, d
+                local children = boxingRoom:GetChildren()
+
+                for i = 1, #children do
+                    local f = children[i]
+
+                    if f:IsA('BasePart') and not f.Anchored and not isDraggedByOther(f) then
+                        if p == nil and f.Name == 'Pizza' then
+                            p = f
+                        elseif d == nil and f.Name == 'Dew' then
+                            d = f
+                        end
+                        if p and d then
+                            return p, d
+                        end
+                    end
+                end
+
+                return p, d
+            end
+            function WorldTracker.FindDewAndTrash()
+                local allDew = fpc(workspace, 'AllMountainDew')
+
+                if not allDew then
+                    return nil, nil
+                end
+
+                local goodDew, trashDew
+                local children = allDew:GetChildren()
+
+                for i = 1, #children do
+                    local d = children[i]
+
+                    if d:IsA('BasePart') and not isDraggedByOther(d) then
+                        local burnedObj = fpc(d, 'IsBurned')
+                        local isBurned = (burnedObj and burnedObj.Value == true) or d.BrickColor.Name == 'Really black'
+
+                        if isBurned then
+                            if trashDew == nil and d.Position.Y > 0 then
+                                trashDew = d
+                            end
+                        elseif goodDew == nil and not d.Anchored then
+                            goodDew = d
+                        end
+                        if goodDew and trashDew then
+                            return goodDew, trashDew
+                        end
+                    end
+                end
+
+                return goodDew, trashDew
+            end
+            function WorldTracker.FindFirstDew()
+                local goodDew = WorldTracker.FindDewAndTrash()
+
+                return goodDew
+            end
+            function WorldTracker.GetOrders(cookingDict)
+                local ordersFolder = fpc(workspace, 'Orders')
+
+                if not ordersFolder then
+                    return {}
+                end
+
+                local entries = {}
+                local children = ordersFolder:GetChildren()
+
+                for i = 1, #children do
+                    local child = children[i]
+                    local sg = fpc(child, 'SG')
+                    local imgLbl = sg and fpc(sg, 'ImageLabel')
+
+                    if imgLbl then
+                        local imgId = tostring(imgLbl.Image):match('%d+$')
+                        local o = imgId and WorldTracker.ORDER_DICT[imgId]
+
+                        if o then
+                            local lo = fpc(child, 'LayoutOrder')
+
+                            entries[#entries + 1] = {
+                                Order = o,
+                                SortKey = (lo and lo.Value) or i,
+                            }
+                        end
+                    end
+                end
+
+                table.sort(entries, function(a, b)
+                    return a.SortKey < b.SortKey
+                end)
+
+                local orders = {}
+                local tempCookingDict = {}
+
+                for k, v in pairs(cookingDict)do
+                    tempCookingDict[k] = v
+                end
+
+                local supplyCounts = State.SupplyCounts
+                local hasUsableDew = (WorldTracker.FindDewAndTrash() ~= nil)
+
+                for i = 1, #entries do
+                    local o = entries[i].Order
+
+                    if (tempCookingDict[o] or 0) > 0 then
+                        tempCookingDict[o] = tempCookingDict[o] - 1
+                    elseif (o == 'Dew' and hasUsableDew) or (o ~= 'Dew' and supplyCounts[o] > 0 and supplyCounts.TomatoSauce > 0 and supplyCounts.Cheese > 0) then
+                        orders[#orders + 1] = o
+                    end
+                end
+
+                return orders
+            end
+            function WorldTracker.FindDoughAndWithout(str)
+                local allDough = fpc(workspace, 'AllDough')
+
+                if not allDough then
+                    return nil, nil, nil
+                end
+
+                local goodraw, p, raw, trash
+                local rng = State.Rng
+                local children = allDough:GetChildren()
+
+                for i = #children, 2, -1 do
+                    local j = rng:NextInteger(1, i)
+
+                    children[j], children[i] = children[i], children[j]
+                end
+                for i = 1, #children do
+                    local d = children[i]
+
+                    if d:IsA('BasePart') and d.Anchored == false and not isDraggedByOther(d) and #d:GetChildren() > 9 then
+                        local isBurned = fpc(d, 'IsBurned')
+                        local hasBugs = fpc(d, 'HasBugs')
+                        local isCold = fpc(d, 'Cold')
+                        local sg = fpc(d, 'SG')
+                        local frame = sg and fpc(sg, 'Frame')
+                        local mesh = fpc(d, 'Mesh')
+
+                        if (isBurned and isBurned.Value) or (hasBugs and hasBugs.Value) or (isCold and isCold.Value) or (d.BrickColor.Name ~= 'Bright orange' and fpc(d, 'XBillboard')) then
+                            if trash == nil and d.Position.Y > 0 then
+                                trash = d
+                            end
+                        elseif p == nil and d.BrickColor.Name == 'Bright orange' then
+                            p = d
+                        elseif goodraw == nil and frame and mesh and d.Position.X < 55 and d.BrickColor.Name == 'Brick yellow' and ((str and not fpc(frame, str)) or (str == nil and fpc(frame, 'Sausage') == nil and fpc(frame, 'Pepperoni') == nil)) then
+                            if mesh.Scale.Y < 1.1 then
+                                goodraw = d
+                            else
+                                raw = d
+                            end
+                        end
+                        if goodraw and p and trash then
+                            return goodraw, p, trash
+                        end
+                    end
+                end
+
+                return goodraw or raw, p, trash
+            end
+            function WorldTracker.GetOvenBottom(oven)
+                if not oven then
+                    return nil
+                end
+
+                local best = nil
+                local children = oven:GetChildren()
+
+                for i = 1, #children do
+                    local child = children[i]
+
+                    if child.Name == 'Bottom' and child:IsA('BasePart') then
+                        if best == nil or child.Position.X > best.Position.X then
+                            best = child
+                        end
+                    end
+                end
+
+                return best or fpc(oven, 'Bottom')
+            end
+            function WorldTracker.GetOvenNear(pos)
+                local ovensFolder = fpc(workspace, 'Ovens')
+
+                if not ovensFolder then
+                    return nil
+                end
+
+                local children = ovensFolder:GetChildren()
+
+                for i = 1, #children do
+                    local bottom = WorldTracker.GetOvenBottom(children[i])
+
+                    if bottom and (bottom.Position - pos).magnitude < 2.2 then
+                        return children[i]
+                    end
+                end
+
+                return nil
+            end
+            function WorldTracker.GetDoughNear(pos)
+                local allDough = fpc(workspace, 'AllDough')
+
+                if not allDough then
+                    return nil
+                end
+
+                local children = allDough:GetChildren()
+
+                for i = 1, #children do
+                    local d = children[i]
+
+                    if d:IsA('BasePart') and (d.Position - pos).magnitude < 1.8 then
+                        return d
+                    end
+                end
+
+                return nil
+            end
+            function WorldTracker.IsFullyOpen(oven)
+                if not oven then
+                    return false
+                end
+
+                local isOpen = fpc(oven, 'IsOpen')
+                local door = fpc(oven, 'Door')
+                local meter = door and fpc(door, 'Meter')
+
+                return (isOpen and isOpen.Value == true) and (meter and math.abs(meter.RotVelocity.Z) < 0.0001) or false
+            end
+            function WorldTracker.FindDeliveryTarget(tool)
+                if not tool then
+                    return nil
+                end
+
+                local houseObj = fpc(tool, 'House')
+                local houseVal = houseObj and houseObj.Value
+
+                if houseVal then
+                    local curUpgrade = fpc(houseVal, 'CurrentUpgrade')
+                    local upgradeVal = curUpgrade and curUpgrade.Value
+
+                    if upgradeVal and fpc(upgradeVal, 'GivePizza') then
+                        return upgradeVal.GivePizza
+                    end
+
+                    local direct = fpc(houseVal, 'GivePizza', true)
+
+                    if direct then
+                        return direct
+                    end
+                else
+                    local pcObj = fpc(tool, 'PlayerCustomer')
+                    local pcVal = pcObj and pcObj.Value
+
+                    if pcVal and pcVal.Character then
+                        return fpc(pcVal.Character, 'HumanoidRootPart')
+                    end
+                end
+
+                local houses = fpc(workspace, 'Houses')
+
+                if houses then
+                    local children = houses:GetChildren()
+
+                    for i = 1, #children do
+                        local h = children[i]
+                        local addr = fpc(h, 'Address')
+
+                        if addr and addr.Value == tool.Name then
+                            local gp = fpc(h, 'GivePizza', true)
+
+                            if gp then
+                                return gp
+                            end
+                        end
+                    end
+                end
+
+                return nil
+            end
+
+            local function isValidDeliveryTool(v)
+                if not (v and v:IsA('Tool')) then
+                    return false
+                end
+                if not (fpc(v, 'House') or fpc(v, 'PlayerCustomer')) then
+                    return false
+                end
+
+                local handle = fpc(v, 'Handle')
+                local orderObj = fpc(v, 'Order')
+
+                if not (handle and orderObj and tostring(orderObj.Value):match('%a')) then
+                    return false
+                end
+
+                local pc = fpc(v, 'PlayerCustomer')
+
+                if pc and pc.Value == State.Player then
+                    return false
+                end
+                if not (v.Name:match('^%u%d$') or (pc and pc.Value)) then
+                    return false
+                end
+
+                return WorldTracker.FindDeliveryTarget(v) ~= nil
+            end
+
+            function WorldTracker.FindOwnedDeliveryBox()
+                local char = State.Character
+
+                if char then
+                    local children = char:GetChildren()
+
+                    for i = 1, #children do
+                        local v = children[i]
+
+                        if isValidDeliveryTool(v) then
+                            return v, 'Character'
+                        end
+                    end
+                end
+
+                local backpack = fpc(State.Player, 'Backpack')
+
+                if backpack then
+                    local children = backpack:GetChildren()
+
+                    for i = 1, #children do
+                        local v = children[i]
+
+                        if isValidDeliveryTool(v) then
+                            return v, 'Backpack'
+                        end
+                    end
+                end
+
+                return nil, nil
+            end
+            function WorldTracker.FindFirstDeliveryBox()
+                local x2Tool, normalTool = nil, nil
+                local children = workspace:GetChildren()
+
+                for i = 1, #children do
+                    local v = children[i]
+
+                    if isValidDeliveryTool(v) then
+                        local handle = v.Handle
+
+                        if fpc(handle, 'X10') then
+                            return v
+                        elseif not x2Tool and fpc(handle, 'X2') then
+                            x2Tool = v
+                        elseif not normalTool then
+                            normalTool = v
+                        end
+                    end
+                end
+
+                return x2Tool or normalTool
+            end
+            function WorldTracker.GetPaycheckButton()
+                local pgui = fpc(State.Player, 'PlayerGui')
+
+                if not pgui then
+                    return nil
+                end
+
+                local guiTop = fpc(pgui, 'GuiTop')
+                local paycheck = guiTop and fpc(guiTop, 'Paycheck')
+                local cashOut = paycheck and fpc(paycheck, 'CashOut')
+
+                if cashOut and cashOut:IsA('GuiButton') then
+                    return cashOut
+                end
+
+                local desc = pgui:GetDescendants()
+
+                for i = 1, #desc do
+                    local obj = desc[i]
+
+                    if obj.Name == 'CashOut' and obj:IsA('GuiButton') and obj:FindFirstAncestor('Paycheck') then
+                        return obj
+                    end
+                end
+
+                return nil
+            end
+            function WorldTracker.IsGuiVisible(obj)
+                local cur = obj
+
+                while cur do
+                    if cur:IsA('GuiObject') then
+                        if not cur.Visible then
+                            return false
+                        end
+                    elseif cur:IsA('ScreenGui') then
+                        return cur.Enabled
+                    elseif cur:IsA('PlayerGui') then
+                        return true
+                    end
+
+                    cur = cur.Parent
+                end
+
+                return false
+            end
+
+            return WorldTracker
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.e()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.e
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.e = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local AntiAfk = {}
+
+            function AntiAfk.Init()
+                local virtualUser = State.Services.VirtualUser
+
+                State.RegisterConnection(State.Player.Idled:Connect(function()
+                    if State.IsTerminated then
+                        return
+                    end
+                    if State.SETTINGS.stay_in_kitchen then
+                        virtualUser:CaptureController()
+                        virtualUser:ClickButton2(Vector2.new())
+                    end
+                end))
+                State.RegisterCleanup(function() end)
+            end
+
+            return AntiAfk
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.f()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.f
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.f = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local CameraController = {}
+            local cameras = {
+                CFrame.new(23, 14, 65, 0.629, 0.386, -0.674, 0, 0.867, 0.497, 0.777, 
+-0.313, 0.545),
+                CFrame.new(39, 15, 83, -0.571, 0.392, -0.72, 0, 0.878, 0.478, 0.82, 0.273, 
+-0.502),
+                CFrame.new(40, 20, -38, -0.801, -0.229, 0.552, 0, 0.923, 0.384, 
+-0.598, 0.307, -0.739),
+                CFrame.new(51, 15, -25, -0.707, 0.338, -0.62, 0, 0.878, 0.478, 0.707, 0.338, 
+-0.62),
+                CFrame.new(47, 12, 21, 0.026, 0.323, -0.945, 0, 0.946, 0.323, 0.999, 
+-0.008, 0.024),
+            }
+            local camNum = 0
+
+            function CameraController.Init()
+                camNum = 0
+
+                State.RegisterCleanup(function()
+                    camNum = 0
+                end)
+            end
+            function CameraController.ResetCamera()
+                camNum = 0
+                workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+            end
+            function CameraController.PrevCamera()
+                camNum = camNum - 1
+
+                if camNum < 0 then
+                    camNum = #cameras
+                end
+                if camNum == 0 then
+                    workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+                else
+                    local cf = cameras[camNum]
+
+                    workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+
+                    workspace.CurrentCamera:Interpolate(cf, cf + cf.lookVector * 10, 0.5)
+                end
+            end
+            function CameraController.NextCamera()
+                camNum = camNum + 1
+
+                if camNum > #cameras then
+                    camNum = 0
+                    workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+                else
+                    local cf = cameras[camNum]
+
+                    workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+
+                    workspace.CurrentCamera:Interpolate(cf, cf + cf.lookVector * 10, 0.5)
+                end
+            end
+
+            return CameraController
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.g()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.g
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.g = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
+            local Paycheck = {}
+            local isCashingOut = false
+            local lastClickTick = 0
+            local retryWithVim = false
+
+            local function resetState()
+                isCashingOut = false
+                lastClickTick = 0
+                retryWithVim = false
+            end
+
+            function Paycheck.Init()
+                resetState()
+
+                local mainFolder = workspace:FindFirstChild('Main')
+                local checkGiven = mainFolder and mainFolder:FindFirstChild('CheckGiven')
+
+                if checkGiven and checkGiven:IsA('BindableEvent') then
+                    State.RegisterConnection(checkGiven.Event:Connect(function()
+                        if State.IsTerminated then
+                            return
+                        end
+
+                        isCashingOut = false
+                        retryWithVim = false
+                    end))
+                end
+
+                State.RegisterCleanup(resetState)
+            end
+            function Paycheck.Step()
+                if State.IsTerminated then
+                    return
+                end
+
+                local cashOut = WorldTracker.GetPaycheckButton()
+
+                if not (cashOut and WorldTracker.IsGuiVisible(cashOut)) then
+                    isCashingOut = false
+                    retryWithVim = false
+
+                    return
+                end
+                if isCashingOut then
+                    if tick() - lastClickTick < 18 then
+                        return
+                    end
+
+                    retryWithVim = true
+                end
+
+                isCashingOut = true
+                lastClickTick = tick()
+
+                local firesignal = State.FireSignal
+                local virtualInputManager = State.Services.VirtualInputManager
+                local guiService = State.Services.GuiService
+
+                pcall(function()
+                    if firesignal and not retryWithVim then
+                        firesignal(cashOut.MouseButton1Click)
+                    elseif virtualInputManager then
+                        local inset = guiService:GetGuiInset()
+                        local center = cashOut.AbsolutePosition + cashOut.AbsoluteSize * 0.5 + Vector2.new(0, inset.Y)
+
+                        virtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 1)
+                        task.wait(0.05)
+                        virtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 1)
+                    end
+                end)
+            end
+
+            return Paycheck
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.h()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.h
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.h = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local NetworkService = __DARKLUA_BUNDLE_MODULES.c()
+            local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
+            local Cashier = {}
+            local STATION_POS = Vector3.new(46.34, 3.8, 82.02)
+            local servedCustomers = setmetatable({}, {
+                __mode = 'k',
+            })
+            local ORDER_KEYWORDS = {
+                {
+                    Keyword = 'pepperoni',
+                    Order = 'PepperoniPizza',
+                },
+                {
+                    Keyword = 'sausage',
+                    Order = 'SausagePizza',
+                },
+                {
+                    Keyword = 'cheese',
+                    Order = 'CheesePizza',
+                },
+                {
+                    Keyword = 'dew',
+                    Order = 'MountainDew',
+                },
+                {
+                    Keyword = 'drink',
+                    Order = 'MountainDew',
+                },
+                {
+                    Keyword = 'soda',
+                    Order = 'MountainDew',
+                },
+            }
+
+            local function findLastIndex(str, needle)
+                local lastPos = nil
+                local startPos = 1
+
+                while true do
+                    local found = str:find(needle, startPos, true)
+
+                    if not found then
+                        break
+                    end
+
+                    lastPos = found
+                    startPos = found + 1
+                end
+
+                return lastPos
+            end
+            local function parseOrderFromDialog(dialog)
+                if type(dialog) ~= 'string' or dialog == '' then
+                    return 'MountainDew'
+                end
+
+                local cleaned = dialog:lower():gsub('/%a+', ''):gsub('#%a+', '')
+                local bestOrder = 'MountainDew'
+                local bestPos = -1
+
+                for i = 1, #ORDER_KEYWORDS do
+                    local entry = ORDER_KEYWORDS[i]
+                    local pos = findLastIndex(cleaned, entry.Keyword)
+
+                    if pos and pos > bestPos then
+                        bestPos = pos
+                        bestOrder = entry.Order
+                    end
+                end
+
+                return bestOrder
+            end
+
+            function Cashier.Init()
+                table.clear(servedCustomers)
+                State.RegisterCleanup(function()
+                    table.clear(servedCustomers)
+                end)
+            end
+            function Cashier.Step()
+                if State.IsTerminated or not State.Roles.Cashier then
+                    return
+                end
+
+                local root = State.Root
+
+                if not (root and root.Parent) then
+                    return
+                end
+
+                local c = WorldTracker.FindFirstCustomer(servedCustomers, 1.5)
+
+                if not c then
+                    return
+                end
+
+                local correct, dialog = WorldTracker.GetCustomerCorrectDialog(c)
+
+                if not correct then
+                    return
+                end
+                if (root.Position - STATION_POS).magnitude > 9 then
+                    NetworkService.SmoothTP(STATION_POS)
+                    task.wait(0.08)
+                end
+
+                local order = parseOrderFromDialog(dialog)
+                local reg = workspace:FindFirstChild('Register3')
+
+                if reg then
+                    NetworkService.FireServer('OrderComplete', c, order, reg)
+
+                    servedCustomers[c] = tick()
+                end
+            end
+
+            return Cashier
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.i()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.i
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.i = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local NetworkService = __DARKLUA_BUNDLE_MODULES.c()
+            local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
+            local Cook = {}
+            local STATION_POS = Vector3.new(44.63, 6.6, 45.2)
+            local TARGET_BAR_COLOR = Vector3.new(0.871, 0.518, 0.224)
+            local fpc = State.FindFirstChild
+            local cookingDict = {
+                Cheese = 0,
+                Sausage = 0,
+                Pepperoni = 0,
+                Dew = 0,
+            }
+            local ovenCloseTimes = setmetatable({}, {
+                __mode = 'k',
+            })
+            local cookPtick = 0
+            local cookDtick = 0
+
+            local function resetState()
+                cookingDict.Cheese = 0
+                cookingDict.Sausage = 0
+                cookingDict.Pepperoni = 0
+                cookingDict.Dew = 0
+                cookPtick = 0
+                cookDtick = 0
+
+                table.clear(ovenCloseTimes)
+            end
+            local function ensureAtStation(root)
+                if (root.Position - STATION_POS).magnitude > 9 then
+                    NetworkService.SmoothTP(STATION_POS)
+                    task.wait(0.08)
+                end
+            end
+            local function trackCookingDough(raw, order)
+                cookingDict[order] = (cookingDict[order] or 0) + 1
+
+                local revoked = false
+
+                local function revoke()
+                    if not State.IsTerminated and not revoked then
+                        revoked = true
+                        cookingDict[order] = math.max(0, (cookingDict[order] or 0) - 1)
+                    end
+                end
+
+                task.spawn(function()
+                    if State.IsTerminated or not raw or not raw.Parent then
+                        revoke()
+
+                        return
+                    end
+
+                    raw.AncestryChanged:Wait()
+                    revoke()
+                end)
+                task.delay(40, revoke)
+            end
+            local function getOvenDetector(oven)
+                local door = fpc(oven, 'Door')
+                local cd = door and fpc(door, 'ClickDetector')
+
+                return cd and fpc(cd, 'Detector')
+            end
+            local function findAvailableOven(ovens, root)
+                for i = 1, #ovens do
+                    local o = ovens[i]
+
+                    if WorldTracker.IsFullyOpen(o) then
+                        local bottom = WorldTracker.GetOvenBottom(o)
+
+                        if bottom then
+                            local other = WorldTracker.GetDoughNear(bottom.Position)
+                            local sg = other and fpc(other, 'SG')
+                            local frame = sg and fpc(sg, 'Frame')
+                            local isCookedPizza = other and frame and other.BrickColor.Name == 'Bright orange' and fpc(frame, 'TomatoSauce') and fpc(frame, 'MeltedCheese')
+
+                            if not isCookedPizza then
+                                if other then
+                                    local rng = State.Rng
+
+                                    ensureAtStation(root)
+                                    NetworkService.FireServer('UpdateProperty', other, 'CFrame', CFrame.new(rng:NextNumber(29.6, 44.6), 3.7, rng:NextNumber(42.5, 48.5)))
+                                    task.wait()
+                                end
+
+                                return o, bottom
+                            end
+                        end
+                    end
+                end
+
+                return nil, nil
+            end
+
+            function Cook.Init()
+                resetState()
+                State.RegisterCleanup(resetState)
+            end
+            function Cook.Step()
+                if State.IsTerminated or not State.Roles.Cook then
+                    return
+                end
+
+                local root = State.Root
+
+                if not (root and root.Parent) then
+                    return
+                end
+
+                local rng = State.Rng
+                local supplyCounts = State.SupplyCounts
+                local orders = WorldTracker.GetOrders(cookingDict)
+                local cookD, trashDew = WorldTracker.FindDewAndTrash()
+                local _, cooked, trashDough = WorldTracker.FindDoughAndWithout()
+                local ovensFolder = fpc(workspace, 'Ovens')
+                local ovens = ovensFolder and ovensFolder:GetChildren() or {}
+
+                for i = #ovens, 2, -1 do
+                    local j = rng:NextInteger(1, i)
+
+                    ovens[j], ovens[i] = ovens[i], ovens[j]
+                end
+
+                if cooked and cooked.Parent and tick() - cookPtick > 0.8 then
+                    local oven = WorldTracker.GetOvenNear(cooked.Position)
+                    local isOpen = oven and fpc(oven, 'IsOpen')
+
+                    if oven == nil or (isOpen and isOpen.Value) then
+                        cookPtick = tick()
+
+                        ensureAtStation(root)
+                        NetworkService.FireServer('UpdateProperty', cooked, 'CFrame', CFrame.new(56, 4.1, 38))
+                    end
+                end
+
+                local handledDew = false
+                local handledPizza = false
+                local allDough = fpc(workspace, 'AllDough')
+
+                for i = 1, #orders do
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    local order = orders[i]
+
+                    if order == 'Dew' then
+                        if not handledDew and cookD and cookD.Parent and tick() - cookDtick > 0.8 then
+                            cookDtick = tick()
+
+                            ensureAtStation(root)
+                            NetworkService.FireServer('UpdateProperty', cookD, 'CFrame', CFrame.new(53, 4.68, 36.5))
+
+                            handledDew = true
+                        end
+                    elseif not handledPizza then
+                        if (supplyCounts[order] or 0) > 0 and supplyCounts.TomatoSauce > 0 and supplyCounts.Cheese > 0 then
+                            local topping = (order == 'Pepperoni' or order == 'Sausage') and order or nil
+                            local exclude = topping and (topping == 'Pepperoni' and 'Sausage' or 'Pepperoni') or nil
+                            local raw = WorldTracker.FindDoughAndWithout(exclude)
+
+                            if raw and raw.Parent and allDough then
+                                local mesh = fpc(raw, 'Mesh')
+
+                                if mesh and mesh.Scale.Y > 1.5 then
+                                    ensureAtStation(root)
+                                    NetworkService.FireServer('UpdateProperty', raw, 'CFrame', CFrame.new(rng:NextNumber(29.6, 44.6), 3.7, rng:NextNumber(42.5, 48.5)))
+                                    task.wait()
+                                    NetworkService.FireServer('SquishDough', raw)
+
+                                    for _ = 1, 5 do
+                                        task.wait(0.05)
+
+                                        mesh = fpc(raw, 'Mesh')
+
+                                        if State.IsTerminated or raw.Parent ~= allDough or not mesh or mesh.Scale.Y < 1.1 then
+                                            break
+                                        end
+                                    end
+                                end
+
+                                mesh = fpc(raw, 'Mesh')
+
+                                if not State.IsTerminated and raw.Parent == allDough and mesh and mesh.Scale.Y < 1.1 then
+                                    local oven, bottom = findAvailableOven(ovens, root)
+
+                                    if oven and bottom and raw.Parent == allDough then
+                                        local detector = getOvenDetector(oven)
+
+                                        if detector then
+                                            ensureAtStation(root)
+                                            NetworkService.FireServer('AddIngredientToPizza', raw, 'TomatoSauce')
+                                            NetworkService.FireServer('AddIngredientToPizza', raw, 'Cheese')
+
+                                            if topping then
+                                                NetworkService.FireServer('AddIngredientToPizza', raw, topping)
+                                            end
+
+                                            NetworkService.FireServer('UpdateProperty', raw, 'CFrame', bottom.CFrame + Vector3.new(0, 0.7, 0))
+                                            detector:FireServer()
+
+                                            ovenCloseTimes[oven] = tick()
+
+                                            trackCookingDough(raw, order)
+
+                                            handledPizza = true
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    if handledDew and handledPizza then
+                        break
+                    end
+                end
+
+                local now = tick()
+
+                for i = 1, #ovens do
+                    local o = ovens[i]
+
+                    if now - (ovenCloseTimes[o] or 0) >= 1.5 then
+                        local isOpen = fpc(o, 'IsOpen')
+                        local isCooking = fpc(o, 'IsCooking')
+                        local door = fpc(o, 'Door')
+                        local meter = door and fpc(door, 'Meter')
+                        local sg = meter and fpc(meter, 'SurfaceGui')
+                        local pb = sg and fpc(sg, 'ProgressBar')
+                        local bar = pb and fpc(pb, 'Bar')
+                        local detector = getOvenDetector(o)
+
+                        if isOpen and isCooking and bar and detector and isOpen.Value == false then
+                            local col = bar.ImageColor3
+                            local colorDist = (Vector3.new(col.r, col.g, col.b) - TARGET_BAR_COLOR).magnitude
+
+                            if isCooking.Value == false or colorDist > 0.1 then
+                                ensureAtStation(root)
+                                detector:FireServer()
+                            end
+                        end
+                    end
+                end
+
+                if trashDough and trashDough.Parent then
+                    local isBurned = fpc(trashDough, 'IsBurned')
+                    local ovenNear = WorldTracker.GetOvenNear(trashDough.Position)
+                    local ovenOpen = ovenNear and fpc(ovenNear, 'IsOpen')
+
+                    if (not (isBurned and isBurned.Value)) or ovenNear == nil or (ovenOpen and ovenOpen.Value) then
+                        ensureAtStation(root)
+                        NetworkService.FireServer('UpdateProperty', trashDough, 'CFrame', CFrame.new(0, 
+-100, 0))
+                    end
+                end
+                if trashDew and trashDew.Parent then
+                    ensureAtStation(root)
+                    NetworkService.FireServer('UpdateProperty', trashDew, 'CFrame', CFrame.new(0, 
+-100, 0))
+                end
+            end
+
+            return Cook
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.j()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.j
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.j = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local NetworkService = __DARKLUA_BUNDLE_MODULES.c()
+            local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
+            local Boxer = {}
+            local STATION_POS = Vector3.new(54.09, 3.8, 23.15)
+            local DEW_TARGET_CF = CFrame.new(63, 4.9, -1, -1, 0, 0, 0, 1, 0, 0, 0, 
+-1)
+            local BOX_TARGET_CF = CFrame.new(68.2, 4.4, -1, -1, 0, 0, 0, 1, 0, 0, 0, 
+-1)
+            local boxPtick = 0
+            local boxDtick = 0
+
+            local function ensureAtStation(root)
+                if (root.Position - STATION_POS).magnitude > 9 then
+                    NetworkService.SmoothTP(STATION_POS)
+                    task.wait(0.08)
+                end
+            end
+
+            function Boxer.Init()
+                boxPtick = 0
+                boxDtick = 0
+
+                State.RegisterCleanup(function()
+                    boxPtick = 0
+                    boxDtick = 0
+                end)
+            end
+            function Boxer.Step()
+                if State.IsTerminated or not State.Roles.Boxer then
+                    return
+                end
+
+                local root = State.Root
+
+                if not (root and root.Parent) then
+                    return
+                end
+
+                local rng = State.Rng
+                local boxP, boxD = WorldTracker.FindBoxingFoods()
+                local closedBox, openBox, fullBox = WorldTracker.FindBoxes()
+
+                if boxD and boxD.Parent and tick() - boxDtick > 0.8 then
+                    boxDtick = tick()
+
+                    ensureAtStation(root)
+
+                    if boxD.Anchored then
+                        NetworkService.FireServer('UpdateProperty', boxD, 'Anchored', false)
+                    end
+
+                    NetworkService.FireServer('UpdateProperty', boxD, 'CFrame', DEW_TARGET_CF)
+                end
+                if fullBox and fullBox.Parent then
+                    if fullBox.Name == 'BoxOpen' then
+                        ensureAtStation(root)
+                        NetworkService.FireServer('CloseBox', fullBox)
+                    elseif tick() - boxPtick > 0.8 then
+                        ensureAtStation(root)
+
+                        if fullBox.Anchored then
+                            NetworkService.FireServer('UpdateProperty', fullBox, 'Anchored', false)
+                        end
+
+                        NetworkService.FireServer('UpdateProperty', fullBox, 'CFrame', BOX_TARGET_CF)
+
+                        boxPtick = tick()
+                    end
+                end
+                if closedBox and closedBox.Parent and not openBox then
+                    ensureAtStation(root)
+                    NetworkService.FireServer('UpdateProperty', closedBox, 'CFrame', CFrame.new(rng:NextNumber(62.5, 70.5), 3.5, rng:NextNumber(11, 25)))
+                    task.wait()
+                    NetworkService.FireServer('OpenBox', closedBox)
+                end
+                if openBox and openBox.Parent and boxP and boxP.Parent then
+                    ensureAtStation(root)
+                    NetworkService.FireServer('UpdateProperty', boxP, 'Anchored', true)
+                    NetworkService.FireServer('UpdateProperty', openBox, 'Anchored', true)
+                    task.wait()
+                    NetworkService.FireServer('UpdateProperty', boxP, 'CFrame', openBox.CFrame + Vector3.new(0, 
+-0.1, 0))
+                    task.wait()
+                    NetworkService.FireServer('AssignPizzaToBox', openBox, boxP)
+                    task.wait()
+
+                    if boxP and boxP.Parent then
+                        NetworkService.FireServer('UpdateProperty', boxP, 'Anchored', false)
+                    end
+                    if openBox and openBox.Parent then
+                        NetworkService.FireServer('UpdateProperty', openBox, 'Anchored', false)
+                    end
+                end
+            end
+
+            return Boxer
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.k()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.k
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.k = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local NetworkService = __DARKLUA_BUNDLE_MODULES.c()
+            local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
+            local Supplier = {}
+            local fpc = State.FindFirstChild
+            local DOCK_TP_POS = Vector3.new(21, 9, -20)
+            local MAX_REFILL_PASSES = 40
+            local BATCH_FLUSH_SIZE = 25
+
+            local function isBoxOwnedByOther(box)
+                local dragger = fpc(box, 'CurrentDragger')
+
+                return dragger and dragger.Value and dragger.Value ~= State.Player or false
+            end
+            local function needRefill()
+                local supplyButtons = WorldTracker.GetSupplyButtons()
+                local supplyCounts = State.SupplyCounts
+                local refillEnd = State.SETTINGS.refill_end
+
+                for i = 1, #supplyButtons do
+                    local entry = supplyButtons[i]
+                    local name = entry.Supply
+
+                    if name and supplyCounts[name] and supplyCounts[name] < refillEnd then
+                        return true
+                    end
+                end
+
+                return false
+            end
+            local function flushBoxesToDock()
+                local boxesFolder = fpc(workspace, 'AllSupplyBoxes')
+
+                if not boxesFolder then
+                    return
+                end
+
+                NetworkService.SmoothTP(DOCK_TP_POS)
+                task.wait(0.1)
+
+                local idx = 0
+                local children = boxesFolder:GetChildren()
+
+                for i = 1, #children do
+                    if State.IsTerminated or not State.Env.Mainloop then
+                        break
+                    end
+
+                    local b = children[i]
+
+                    if b:IsA('BasePart') and b.Position.Y > -100 and not isBoxOwnedByOther(b) then
+                        idx = idx + 1
+
+                        if b.Anchored then
+                            NetworkService.FireServer('UpdateProperty', b, 'Anchored', false)
+                        end
+
+                        NetworkService.FireServer('UpdateProperty', b, 'CFrame', CFrame.new(38 - 4.3 * math.floor(idx / 2), 5, 
+-7 - 5 * (idx % 2)))
+                    end
+                end
+
+                task.wait(0.2)
+            end
+            local function hasTriggerableLowSupply(
+                supplyButtons,
+                effectiveRefillAt
+            )
+                local supplyCounts = State.SupplyCounts
+
+                for i = 1, #supplyButtons do
+                    local name = supplyButtons[i].Supply
+
+                    if name and supplyCounts[name] and supplyCounts[name] <= effectiveRefillAt then
+                        return true
+                    end
+                end
+
+                return false
+            end
+
+            function Supplier.Init()
+                State.RegisterCleanup(function()
+                    State.Env.StartRefil = false
+                end)
+            end
+            function Supplier.Step()
+                if State.IsTerminated or not State.Roles.Supplier then
+                    return
+                end
+
+                local env = State.Env
+                local supplyCounts = State.SupplyCounts
+                local settings = State.SETTINGS
+                local supplyButtons = WorldTracker.GetSupplyButtons()
+
+                if #supplyButtons == 0 then
+                    return
+                end
+
+                local effectiveRefillAt = math.min(settings.refill_at, math.max(0, settings.refill_end - 1))
+
+                env.StartRefil = hasTriggerableLowSupply(supplyButtons, effectiveRefillAt)
+
+                if not env.StartRefil then
+                    return
+                end
+
+                local boxesFolder = fpc(workspace, 'AllSupplyBoxes')
+
+                if not boxesFolder then
+                    env.StartRefil = false
+
+                    return
+                end
+
+                pcall(function()
+                    local children = boxesFolder:GetChildren()
+
+                    for i = 1, #children do
+                        if State.IsTerminated or not env.Mainloop then
+                            break
+                        end
+
+                        local box = children[i]
+
+                        if box:IsA('BasePart') and box.Position.Y > -100 and not isBoxOwnedByOther(box) then
+                            NetworkService.SmoothTP(box.Position)
+                            task.wait()
+                            NetworkService.FireServer('UpdateProperty', box, 'CFrame', CFrame.new(0, 
+-1000, 0))
+                        end
+                    end
+                end)
+
+                local bCount = 0
+                local passes = 0
+                local firetouchinterest = State.FireTouchInterest
+
+                while not State.IsTerminated and env.Mainloop and env.StartRefil and State.Roles.Supplier and passes < MAX_REFILL_PASSES do
+                    passes = passes + 1
+
+                    task.wait()
+
+                    for i = 1, #supplyButtons do
+                        if State.IsTerminated or not env.Mainloop or not State.Roles.Supplier then
+                            break
+                        end
+
+                        local entry = supplyButtons[i]
+                        local name = entry.Supply
+                        local btnPart = entry.Part
+
+                        if name and btnPart and btnPart.Parent and supplyCounts[name] and supplyCounts[name] < settings.refill_end then
+                            NetworkService.SmoothTP(btnPart.Position + Vector3.new(0, 2, 0))
+
+                            local root = State.Root
+
+                            if firetouchinterest and root and root.Parent then
+                                firetouchinterest(btnPart, root, 0)
+                                task.wait()
+                                firetouchinterest(btnPart, root, 1)
+                            end
+
+                            task.wait(0.08)
+
+                            local children = boxesFolder:GetChildren()
+
+                            for j = 1, #children do
+                                if State.IsTerminated or not env.Mainloop or not State.Roles.Supplier then
+                                    break
+                                end
+
+                                local box = children[j]
+
+                                if box:IsA('BasePart') and box.Position.Y > -100 and box.Position.Z < 
+-500 and not isBoxOwnedByOther(box) then
+                                    local matched = (WorldTracker.IdentifySupply(box) == name) or ((box.Position - btnPart.Position).magnitude < 45)
+
+                                    if matched then
+                                        bCount = bCount + 1
+
+                                        NetworkService.FireServer('UpdateProperty', box, 'CFrame', CFrame.new(38 - 4.3 * math.floor(math.random(1, 15) / 2), 5, 
+-7 - 5 * (math.random(1, 15) % 2)))
+
+                                        if bCount >= BATCH_FLUSH_SIZE then
+                                            flushBoxesToDock()
+
+                                            bCount = 0
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+
+                    if bCount > 0 then
+                        flushBoxesToDock()
+
+                        bCount = 0
+                    end
+                    if not needRefill() then
+                        env.StartRefil = false
+                    end
+                end
+
+                env.StartRefil = false
+            end
+
+            return Supplier
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.l()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.l
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.l = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local NetworkService = __DARKLUA_BUNDLE_MODULES.c()
+            local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
+            local Delivery = {}
+            local fpc = State.FindFirstChild
+            local del = nil
+            local delde = false
+
+            local function syncActiveFlag()
+                State.HasActiveDelivery = (del ~= nil)
+            end
+            local function clearDelivery()
+                local character = State.Character
+                local player = State.Player
+                local backpack = fpc(player, 'Backpack')
+
+                if del then
+                    if character and backpack and del.Parent == backpack then
+                        del.Parent = character
+                    end
+                    if character and del.Parent == character then
+                        task.wait(0.1)
+
+                        if del then
+                            del.Parent = workspace
+                        end
+
+                        task.wait(0.1)
+                    end
+                end
+
+                del = nil
+                delde = false
+
+                syncActiveFlag()
+
+                if character then
+                    local rh = fpc(character, 'RightHand')
+                    local grip = rh and fpc(rh, 'RightGrip')
+
+                    if grip then
+                        grip:Destroy()
+                    end
+                end
+            end
+            local function equipFromBackpack(tool, character, humanoid)
+                local backpack = fpc(State.Player, 'Backpack')
+
+                if not (tool and tool.Parent == backpack and character) then
+                    return
+                end
+
+                pcall(function()
+                    if humanoid and humanoid.Parent then
+                        humanoid:EquipTool(tool)
+                    else
+                        tool.Parent = character
+                    end
+                end)
+
+                for _ = 1, 6 do
+                    if State.IsTerminated or tool.Parent == character then
+                        break
+                    end
+
+                    task.wait(0.05)
+                end
+            end
+            local function deliverEquippedTool(tool, character, root)
+                local target = WorldTracker.FindDeliveryTarget(tool)
+
+                if not target then
+                    clearDelivery()
+
+                    return
+                end
+
+                delde = true
+
+                NetworkService.SmoothTP(target.Position + Vector3.new(0, 2, 0))
+
+                local firetouchinterest = State.FireTouchInterest
+
+                for _ = 1, 3 do
+                    if State.IsTerminated or tool.Parent ~= character or not target.Parent or not root.Parent then
+                        break
+                    end
+
+                    local handle = fpc(tool, 'Handle')
+
+                    if firetouchinterest then
+                        firetouchinterest(target, root, 0)
+
+                        if handle then
+                            firetouchinterest(target, handle, 0)
+                        end
+
+                        task.wait(0.05)
+                        firetouchinterest(target, root, 1)
+
+                        if handle then
+                            firetouchinterest(target, handle, 1)
+                        end
+                    end
+
+                    task.wait(0.1)
+
+                    if tool.Parent ~= character then
+                        break
+                    end
+                end
+
+                if tool.Parent ~= character then
+                    del = nil
+                    delde = false
+
+                    syncActiveFlag()
+                else
+                    delde = false
+                end
+            end
+
+            function Delivery.Init()
+                del = nil
+                delde = false
+
+                syncActiveFlag()
+                State.RegisterCleanup(function()
+                    del = nil
+                    delde = false
+                    State.HasActiveDelivery = false
+                end)
+            end
+            function Delivery.Step()
+                if State.IsTerminated or not State.Roles.Delivery then
+                    return
+                end
+
+                local character = State.Character
+                local root = State.Root
+                local humanoid = State.Humanoid
+
+                if not (character and character.Parent and root and root.Parent) then
+                    return
+                end
+
+                local backpack = fpc(State.Player, 'Backpack')
+
+                if del and del.Parent == nil then
+                    del = nil
+                    delde = false
+
+                    syncActiveFlag()
+                end
+
+                local owned = WorldTracker.FindOwnedDeliveryBox()
+
+                if owned then
+                    if del ~= owned then
+                        del = owned
+                        delde = false
+
+                        syncActiveFlag()
+                    end
+                    if del.Parent == backpack then
+                        equipFromBackpack(del, character, humanoid)
+                    end
+                    if del and del.Parent == character and not delde then
+                        deliverEquippedTool(del, character, root)
+                    end
+
+                    return
+                end
+                if del and del.Parent ~= character and del.Parent ~= backpack then
+                    del = nil
+                    delde = false
+
+                    syncActiveFlag()
+                end
+                if del == nil then
+                    local newDel = WorldTracker.FindFirstDeliveryBox()
+
+                    if not newDel then
+                        return
+                    end
+
+                    local handle = fpc(newDel, 'Handle')
+
+                    if not handle then
+                        return
+                    end
+
+                    del = newDel
+                    delde = false
+
+                    syncActiveFlag()
+
+                    local targetDel = del
+
+                    if (root.Position - handle.Position).magnitude > 4 then
+                        NetworkService.SmoothTP(handle.Position + Vector3.new(0, 2, 0))
+                    end
+
+                    handle.CanCollide = false
+
+                    local firetouchinterest = State.FireTouchInterest
+
+                    if firetouchinterest and root.Parent then
+                        firetouchinterest(handle, root, 0)
+                        task.wait()
+                        firetouchinterest(handle, root, 1)
+                    end
+                    if handle.Parent and root.Parent then
+                        handle.CFrame = root.CFrame
+                    end
+
+                    for _ = 1, 20 do
+                        if State.IsTerminated or del.Parent == character or del.Parent == backpack or del.Parent == nil then
+                            break
+                        end
+
+                        task.wait(0.05)
+                    end
+
+                    if del.Parent == character or del.Parent == backpack then
+                        task.delay(6, function()
+                            if not State.IsTerminated and del == targetDel then
+                                clearDelivery()
+                            end
+                        end)
+
+                        if del.Parent == backpack then
+                            equipFromBackpack(del, character, humanoid)
+                        end
+                        if not State.IsTerminated and del and del.Parent == character and not delde then
+                            deliverEquippedTool(del, character, root)
+                        end
+                    else
+                        del = nil
+                        delde = false
+
+                        syncActiveFlag()
+                    end
+                end
+            end
+
+            return Delivery
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.m()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.m
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.m = v
+            end
+
+            return v.c
+        end
+    end
+    do
+        local function __modImpl()
+            local Config = __DARKLUA_BUNDLE_MODULES.a()
+            local State = __DARKLUA_BUNDLE_MODULES.b()
+            local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
+            local CameraController = __DARKLUA_BUNDLE_MODULES.g()
+            local Gui = {}
+            local ui = {}
+
+            local function create(class, parent, props)
+                local new = Instance.new(class)
+
+                for k, v in next, props do
+                    new[k] = v
+                end
+
+                new.Parent = parent
+
+                return new
+            end
+            local function createRoleToggle(
+                parent,
+                frameName,
+                layoutOrder,
+                labelText,
+                btnName,
+                initialState
+            )
+                local frame = create('Frame', parent, {
+                    Name = frameName,
+                    LayoutOrder = layoutOrder,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0, 100, 0, 100),
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                create('TextLabel', frame, {
+                    TextWrapped = true,
+                    Size = UDim2.new(0.6, 0, 1, 0),
+                    Text = labelText,
+                    TextSize = 14,
+                    TextXAlignment = 'Left',
+                    Font = 'SourceSans',
+                    BackgroundTransparency = 1,
+                    Position = UDim2.new(0.4, 0, 0, 0),
+                    TextColor3 = Color3.new(1, 1, 1),
+                    TextScaled = true,
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                local btn = create('ImageButton', frame, {
+                    Name = btnName,
+                    ImageTransparency = 1,
+                    BorderSizePixel = 0,
+                    Size = UDim2.new(0.38, 0, 1, 0),
+                    BackgroundColor3 = Color3.new(0.392, 0.392, 0.392),
+                })
+                local slider = create('Frame', btn, {
+                    Name = 'slider',
+                    Size = UDim2.new(0.5, -4, 1, -4),
+                    Position = UDim2.new(initialState and 0.5 or 0, 2, 0, 2),
+                    BorderSizePixel = 0,
+                    BackgroundColor3 = Color3.new(0.784, 0.784, 0.784),
+                })
+
+                return btn, slider
+            end
+
+            function Gui.UpdateTitle(tags)
+                local titleLbl = ui.titleLbl
+
+                if not (titleLbl and titleLbl.Parent) then
+                    return
+                end
+                if tags and #tags > 0 then
+                    titleLbl.Text = 'Pizza Factory ' .. table.concat(tags, ' ')
+                else
+                    titleLbl.Text = 'Pizza Factory'
+                end
+            end
+
+            local function makeRoleToggler(roleKey, slider)
+                return function(bool)
+                    if State.IsTerminated then
+                        return
+                    end
+                    if bool ~= nil then
+                        State.Roles[roleKey] = bool
+                    else
+                        State.Roles[roleKey] = not State.Roles[roleKey]
+                    end
+                    if slider and slider.Parent then
+                        slider:TweenPosition(UDim2.new(State.Roles[roleKey] and 0.5 or 0, 2, 0, 2), nil, 'Sine', 0.1, true)
+                    end
+                end
+            end
+            local function buildInterface()
+                ui.gui = create('ScreenGui', game.CoreGui, {
+                    Name = 'Farm',
+                    ZIndexBehavior = 'Sibling',
+                })
+                ui.main = create('Frame', ui.gui, {
+                    Name = 'main',
+                    Draggable = true,
+                    Active = true,
+                    Size = UDim2.new(0, 350, 0, 100),
+                    Position = UDim2.new(0.335, 0, 0.02, 0),
+                    BackgroundColor3 = Color3.new(0.098, 0.098, 0.098),
+                })
+                ui.topbar = create('Frame', ui.main, {
+                    Name = 'topbar',
+                    Size = UDim2.new(1, 0, 0.15, 0),
+                    BackgroundColor3 = Color3.new(0.255, 0.255, 0.255),
+                })
+                ui.closeBtn = create('TextButton', ui.topbar, {
+                    Name = 'closeBtn',
+                    TextWrapped = true,
+                    Size = UDim2.new(0.03, 0, 1, 0),
+                    TextColor3 = Color3.new(1, 1, 1),
+                    Text = 'X',
+                    BackgroundTransparency = 1,
+                    Font = 'GothamSemibold',
+                    Position = UDim2.new(0.96, 0, 0, 0),
+                    TextSize = 14,
+                    TextScaled = true,
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+                ui.titleLbl = create('TextLabel', ui.topbar, {
+                    Name = 'titleLbl',
+                    TextWrapped = true,
+                    Size = UDim2.new(0.5, 0, 1, 0),
+                    Text = 'Pizza Factory',
+                    TextSize = 14,
+                    Font = 'GothamSemibold',
+                    BackgroundTransparency = 1,
+                    Position = UDim2.new(0.25, 0, 0, 0),
+                    TextColor3 = Color3.new(1, 1, 1),
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+                ui.saveBtn = create('ImageButton', ui.topbar, {
+                    Name = 'saveBtn',
+                    Image = 'rbxassetid://55687833',
+                    Size = UDim2.new(0.05, 0, 1, 0),
+                    Position = UDim2.new(0.01, 0, 0, 0),
+                    BackgroundTransparency = 1,
+                    BackgroundColor3 = Color3.new(),
+                    Visible = (writefile ~= nil),
+                })
+                ui.messageLbl = create('TextLabel', ui.topbar, {
+                    Name = 'messageLbl',
+                    Size = UDim2.new(0.5, 0, 1, 0),
+                    Text = 'Saved.',
+                    TextSize = 14,
+                    Font = 'GothamSemibold',
+                    BackgroundTransparency = 1,
+                    Position = UDim2.new(0.07, 0, 0, 0),
+                    TextColor3 = Color3.new(1, 1, 1),
+                    Visible = false,
+                    TextXAlignment = 'Left',
+                })
+                ui.settings = create('Frame', ui.main, {
+                    Name = 'settings',
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0.97, 0, 0.75, 0),
+                    Position = UDim2.new(0.025, 0, 0.2, 0),
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                create('UIGridLayout', ui.settings, {
+                    VerticalAlignment = 'Center',
+                    SortOrder = 'LayoutOrder',
+                    HorizontalAlignment = 'Center',
+                    CellPadding = UDim2.new(0.01, 0, 0.1, 0),
+                    CellSize = UDim2.new(0.325, 0, 0.26, 0),
+                })
+
+                local toggleAll = create('Frame', ui.settings, {
+                    Name = 'toggleAll',
+                    LayoutOrder = 1,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0, 100, 0, 100),
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+                local switch = create('Frame', toggleAll, {
+                    Name = 'switch',
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0.75, 0, 1, 0),
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                ui.allOffBtn = create('ImageButton', switch, {
+                    Name = 'allOffBtn',
+                    ImageTransparency = 1,
+                    BorderSizePixel = 0,
+                    Size = UDim2.new(0.5, 0, 1, 0),
+                    BackgroundColor3 = Color3.new(0.235, 0.235, 0.235),
+                })
+                ui.allOnBtn = create('ImageButton', switch, {
+                    Name = 'allOnBtn',
+                    ImageTransparency = 1,
+                    BorderSizePixel = 0,
+                    Size = UDim2.new(0.5, 0, 1, 0),
+                    Position = UDim2.new(0.5, 0, 0, 0),
+                    BackgroundColor3 = Color3.new(0.333, 0.333, 0.333),
+                })
+                ui.toggleAllSlider = create('Frame', switch, {
+                    Name = 'slider',
+                    Size = UDim2.new(0.1, 0, 1, 4),
+                    Position = UDim2.new(0.45, 0, 0, -2),
+                    BorderSizePixel = 0,
+                    BackgroundColor3 = Color3.new(0.784, 0.784, 0.784),
+                })
+                ui.boxerBtn, ui.boxerSlider = createRoleToggle(ui.settings, 'boxer', 2, 'Boxer', 'boxerBtn', State.Roles.Boxer)
+                ui.cookBtn, ui.cookSlider = createRoleToggle(ui.settings, 'cook', 3, 'Cook', 'cookBtn', State.Roles.Cook)
+                ui.cashierBtn, ui.cashierSlider = createRoleToggle(ui.settings, 'cashier', 4, 'Cashier', 'cashierBtn', State.Roles.Cashier)
+                ui.deliveryBtn, ui.deliverySlider = createRoleToggle(ui.settings, 'delivery', 5, 'Delivery', 'deliveryBtn', State.Roles.Delivery)
+                ui.supplierBtn, ui.supplierSlider = createRoleToggle(ui.settings, 'supplier', 6, 'Supplier', 'supplierBtn', State.Roles.Supplier)
+
+                local refillAt = create('Frame', ui.settings, {
+                    Name = 'refillAt',
+                    LayoutOrder = 7,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0, 100, 0, 100),
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                create('TextLabel', refillAt, {
+                    TextWrapped = true,
+                    Size = UDim2.new(0.5, 0, 1, 0),
+                    Text = 'Refill At:',
+                    TextSize = 14,
+                    TextXAlignment = 'Right',
+                    Font = 'SourceSans',
+                    BackgroundTransparency = 1,
+                    TextColor3 = Color3.new(1, 1, 1),
+                    TextScaled = true,
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                ui.refillAtBox = create('TextBox', refillAt, {
+                    Name = 'refillAtBox',
+                    TextWrapped = true,
+                    Size = UDim2.new(0.25, 0, 1, 0),
+                    Text = tostring(State.SETTINGS.refill_at),
+                    TextSize = 50,
+                    TextColor3 = Color3.new(),
+                    Font = 'Code',
+                    Position = UDim2.new(0.52, 0, 0, 0),
+                    TextScaled = true,
+                    BackgroundColor3 = Color3.new(0.784, 0.784, 0.784),
+                })
+
+                local refillEnd = create('Frame', ui.settings, {
+                    Name = 'refillEnd',
+                    LayoutOrder = 8,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0, 100, 0, 100),
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                ui.refillEndBox = create('TextBox', refillEnd, {
+                    Name = 'refillEndBox',
+                    TextWrapped = true,
+                    Size = UDim2.new(0.25, 0, 1, 0),
+                    Text = tostring(State.SETTINGS.refill_end),
+                    TextSize = 50,
+                    TextColor3 = Color3.new(),
+                    Font = 'Code',
+                    Position = UDim2.new(0.62, 0, 0, 0),
+                    TextScaled = true,
+                    BackgroundColor3 = Color3.new(0.784, 0.784, 0.784),
+                })
+
+                create('TextLabel', refillEnd, {
+                    TextWrapped = true,
+                    Size = UDim2.new(0.6, 0, 1, 0),
+                    Text = 'Refill End:',
+                    TextSize = 14,
+                    TextXAlignment = 'Right',
+                    Font = 'SourceSans',
+                    BackgroundTransparency = 1,
+                    TextColor3 = Color3.new(1, 1, 1),
+                    TextScaled = true,
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                local kitchen = create('Frame', ui.settings, {
+                    Name = 'kitchen',
+                    LayoutOrder = 9,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0, 100, 0, 100),
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                create('TextLabel', kitchen, {
+                    TextWrapped = true,
+                    Size = UDim2.new(0.6, 0, 1, 0),
+                    Text = 'Anti Idle:',
+                    TextSize = 14,
+                    TextXAlignment = 'Right',
+                    Font = 'SourceSans',
+                    BackgroundTransparency = 1,
+                    TextColor3 = Color3.new(1, 1, 1),
+                    TextScaled = true,
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                ui.kitchenBtn = create('TextButton', kitchen, {
+                    Name = 'kitchenBtn',
+                    TextWrapped = true,
+                    Size = UDim2.new(0.25, 0, 1, 0),
+                    TextColor3 = Color3.new(),
+                    Text = State.SETTINGS.stay_in_kitchen and 'X' or '',
+                    Font = 'GothamBold',
+                    Position = UDim2.new(0.62, 0, 0, 0),
+                    TextSize = 35,
+                    TextScaled = true,
+                    BackgroundColor3 = Color3.new(0.784, 0.784, 0.784),
+                })
+                ui.camframe = create('Frame', ui.gui, {
+                    Name = 'camframe',
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0, 120, 0, 40),
+                    Position = UDim2.new(0.5, -320, 0, -38),
+                    BackgroundColor3 = Color3.new(0.118, 0.118, 0.118),
+                })
+                ui.rightCamBtn = create('ImageButton', ui.camframe, {
+                    Name = 'rightCamBtn',
+                    Image = 'rbxassetid://7733911731',
+                    Size = UDim2.new(0.333, 0, 1, 0),
+                    Rotation = 180,
+                    Position = UDim2.new(0.666, 0, 0, 0),
+                    BackgroundTransparency = 1,
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+                ui.leftCamBtn = create('ImageButton', ui.camframe, {
+                    Name = 'leftCamBtn',
+                    Image = 'rbxassetid://7733911731',
+                    Size = UDim2.new(0.333, 0, 1, 0),
+                    BackgroundTransparency = 1,
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+                ui.centerCamBtn = create('ImageButton', ui.camframe, {
+                    Name = 'centerCamBtn',
+                    Image = 'rbxassetid://7733708692',
+                    Size = UDim2.new(0.333, 0, 1, 0),
+                    Position = UDim2.new(0.333, 0, 0, 0),
+                    BackgroundTransparency = 1,
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                })
+
+                create('TextLabel', ui.main, {
+                    Position = UDim2.new(0, 0, 1, 5),
+                    Size = UDim2.new(0, 100, 0, 15),
+                    BackgroundTransparency = 1,
+                    TextColor3 = Color3.new(1, 1, 1),
+                    Text = 'Edited By 7sone',
+                    TextScaled = true,
+                    TextStrokeTransparency = 0.8,
+                })
+            end
+            local function bindEvents()
+                local toggleCashier = makeRoleToggler('Cashier', ui.cashierSlider)
+                local toggleCook = makeRoleToggler('Cook', ui.cookSlider)
+                local toggleBoxer = makeRoleToggler('Boxer', ui.boxerSlider)
+                local toggleDelivery = makeRoleToggler('Delivery', ui.deliverySlider)
+                local toggleSupplier = makeRoleToggler('Supplier', ui.supplierSlider)
+
+                State.RegisterConnection(ui.cashierBtn.MouseButton1Click:Connect(function(
+                )
+                    toggleCashier()
+                end))
+                State.RegisterConnection(ui.cookBtn.MouseButton1Click:Connect(function(
+                )
+                    toggleCook()
+                end))
+                State.RegisterConnection(ui.boxerBtn.MouseButton1Click:Connect(function(
+                )
+                    toggleBoxer()
+                end))
+                State.RegisterConnection(ui.deliveryBtn.MouseButton1Click:Connect(function(
+                )
+                    toggleDelivery()
+                end))
+                State.RegisterConnection(ui.supplierBtn.MouseButton1Click:Connect(function(
+                )
+                    toggleSupplier()
+                end))
+                State.RegisterConnection(ui.allOffBtn.MouseButton1Click:Connect(function(
+                )
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    toggleCashier(false)
+                    toggleCook(false)
+                    toggleBoxer(false)
+                    toggleDelivery(false)
+                    toggleSupplier(false)
+
+                    local slider = ui.toggleAllSlider
+
+                    if slider and slider.Parent then
+                        slider:TweenPosition(UDim2.new(0, 0, 0, -2), nil, 'Sine', 0.1, true)
+                        task.wait(1)
+
+                        if not State.IsTerminated and slider.Parent and slider.Position.X.Scale < 0.01 then
+                            slider:TweenPosition(UDim2.new(0.45, 0, 0, -2), nil, 'Sine', 0.1, true)
+                        end
+                    end
+                end))
+                State.RegisterConnection(ui.allOnBtn.MouseButton1Click:Connect(function(
+                )
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    toggleCashier(true)
+                    toggleCook(true)
+                    toggleBoxer(true)
+                    toggleDelivery(true)
+                    toggleSupplier(true)
+
+                    local slider = ui.toggleAllSlider
+
+                    if slider and slider.Parent then
+                        slider:TweenPosition(UDim2.new(0.9, 0, 0, -2), nil, 'Sine', 0.1, true)
+                        task.wait(1)
+
+                        if not State.IsTerminated and slider.Parent and slider.Position.X.Scale > 0.88 then
+                            slider:TweenPosition(UDim2.new(0.45, 0, 0, -2), nil, 'Sine', 0.1, true)
+                        end
+                    end
+                end))
+                State.RegisterConnection(ui.kitchenBtn.MouseButton1Click:Connect(function(
+                )
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    State.SETTINGS.stay_in_kitchen = not State.SETTINGS.stay_in_kitchen
+                    ui.kitchenBtn.Text = State.SETTINGS.stay_in_kitchen and 'X' or ''
+                end))
+
+                local oldRefillAt = ui.refillAtBox.Text
+
+                State.RegisterConnection(ui.refillAtBox:GetPropertyChangedSignal('Text'):Connect(function(
+                )
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    local sanitized = Config.SanitizeRefillText(ui.refillAtBox.Text, oldRefillAt)
+
+                    if sanitized ~= ui.refillAtBox.Text then
+                        ui.refillAtBox.Text = sanitized
+                    end
+
+                    oldRefillAt = ui.refillAtBox.Text
+                end))
+                State.RegisterConnection(ui.refillAtBox.FocusLost:Connect(function(
+                )
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    State.SETTINGS.refill_at = Config.ParseRefillNumber(ui.refillAtBox.Text, State.SETTINGS.refill_at)
+
+                    Config.NormalizeSettings(State.SETTINGS)
+
+                    ui.refillAtBox.Text = tostring(State.SETTINGS.refill_at)
+                    ui.refillEndBox.Text = tostring(State.SETTINGS.refill_end)
+                end))
+
+                local oldRefillEnd = ui.refillEndBox.Text
+
+                State.RegisterConnection(ui.refillEndBox:GetPropertyChangedSignal('Text'):Connect(function(
+                )
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    local sanitized = Config.SanitizeRefillText(ui.refillEndBox.Text, oldRefillEnd)
+
+                    if sanitized ~= ui.refillEndBox.Text then
+                        ui.refillEndBox.Text = sanitized
+                    end
+
+                    oldRefillEnd = ui.refillEndBox.Text
+                end))
+                State.RegisterConnection(ui.refillEndBox.FocusLost:Connect(function(
+                )
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    State.SETTINGS.refill_end = Config.ParseRefillNumber(ui.refillEndBox.Text, State.SETTINGS.refill_end)
+
+                    Config.NormalizeSettings(State.SETTINGS)
+
+                    ui.refillAtBox.Text = tostring(State.SETTINGS.refill_at)
+                    ui.refillEndBox.Text = tostring(State.SETTINGS.refill_end)
+                end))
+                State.RegisterConnection(ui.closeBtn.MouseButton1Click:Connect(function(
+                )
+                    if State.OnTerminate then
+                        State.OnTerminate()
+                    end
+                end))
+                State.RegisterConnection(ui.closeBtn.MouseEnter:Connect(function(
+                )
+                    if ui.closeBtn and ui.closeBtn.Parent then
+                        ui.closeBtn.TextColor3 = Color3.new(0.9, 0, 0)
+                    end
+                end))
+                State.RegisterConnection(ui.closeBtn.MouseLeave:Connect(function(
+                )
+                    if ui.closeBtn and ui.closeBtn.Parent then
+                        ui.closeBtn.TextColor3 = Color3.new(1, 1, 1)
+                    end
+                end))
+                State.RegisterConnection(ui.saveBtn.MouseButton1Click:Connect(function(
+                )
+                    if State.IsTerminated then
+                        return
+                    end
+
+                    local msgLbl = ui.messageLbl
+
+                    if msgLbl and msgLbl.Visible == false and State.OnSaveSettings then
+                        if State.OnSaveSettings() then
+                            msgLbl.Visible = true
+
+                            task.wait(2)
+
+                            if not State.IsTerminated and msgLbl.Parent then
+                                msgLbl.Visible = false
+                            end
+                        end
+                    end
+                end))
+                State.RegisterConnection(ui.centerCamBtn.MouseButton1Click:Connect(function(
+                )
+                    if not State.IsTerminated then
+                        CameraController.ResetCamera()
+                    end
+                end))
+                State.RegisterConnection(ui.leftCamBtn.MouseButton1Click:Connect(function(
+                )
+                    if not State.IsTerminated then
+                        CameraController.PrevCamera()
+                    end
+                end))
+                State.RegisterConnection(ui.rightCamBtn.MouseButton1Click:Connect(function(
+                )
+                    if not State.IsTerminated then
+                        CameraController.NextCamera()
+                    end
+                end))
+            end
+
+            function Gui.Init()
+                buildInterface()
+                bindEvents()
+                pcall(function()
+                    State.Services.StarterGui:SetCore('SendNotification', {
+                        Title = 'Welcome',
+                        Text = 'By: Sirekilla\nFixed By: 7sone',
+                        Duration = 10,
+                        Button1 = 'Thanks',
+                        Button2 = 'Fuck You',
+                        Icon = 'rbxassetid://18744349204',
+                    })
+                end)
+
+                State.OnEventTagsChanged = Gui.UpdateTitle
+
+                Gui.UpdateTitle(WorldTracker.GetEventTags())
+                State.RegisterCleanup(function()
+                    State.OnEventTagsChanged = nil
+
+                    if ui.gui then
+                        pcall(function()
+                            ui.gui:Destroy()
+                        end)
+                    end
+
+                    table.clear(ui)
+                end)
+            end
+
+            return Gui
+        end
+
+        function __DARKLUA_BUNDLE_MODULES.n()
+            local v = __DARKLUA_BUNDLE_MODULES.cache.n
+
+            if not v then
+                v = {
+                    c = __modImpl(),
+                }
+                __DARKLUA_BUNDLE_MODULES.cache.n = v
+            end
+
+            return v.c
+        end
+    end
+end
+
+local env = (type(getgenv) == 'function' and getgenv()) or _G
+local wasRunning = env.Mainloop and true or false
+
+if type(env._PizzaFarmTerminate) == 'function' then
+    pcall(env._PizzaFarmTerminate)
+end
+if env.Mainloop or env._PizzaFarmConns then
+    if game.CoreGui:FindFirstChild('Farm') then
+        game.CoreGui.Farm:Destroy()
+    end
+    if type(env._PizzaFarmConns) == 'table' then
+        for i = #env._PizzaFarmConns, 1, -1 do
+            local conn = env._PizzaFarmConns[i]
+
+            if conn then
+                pcall(function()
+                    conn:Disconnect()
+                end)
+            end
+
+            env._PizzaFarmConns[i] = nil
+        end
+    end
+
+    env.Mainloop = false
+    env.StartRefil = false
+end
+if wasRunning then
+    task.wait(0.8)
+end
+
+env._PizzaFarmConns = {}
+
+local getregFn = getreg or (debug and debug.getregistry)
+
+if not getregFn then
+    pcall(function()
+        workspace.MessageService.Dialog.Dialog:Fire('Error', "Your Exploit Doesn't Support This Script", 'Ok', 'Bruh', true, true)
+    end)
+
+    return
+end
+
+local Config = __DARKLUA_BUNDLE_MODULES.a()
+local State = __DARKLUA_BUNDLE_MODULES.b()
+local NetworkService = __DARKLUA_BUNDLE_MODULES.c()
+local CharacterService = __DARKLUA_BUNDLE_MODULES.d()
+local WorldTracker = __DARKLUA_BUNDLE_MODULES.e()
+local AntiAfk = __DARKLUA_BUNDLE_MODULES.f()
+local CameraController = __DARKLUA_BUNDLE_MODULES.g()
+local Paycheck = __DARKLUA_BUNDLE_MODULES.h()
+local Cashier = __DARKLUA_BUNDLE_MODULES.i()
+local Cook = __DARKLUA_BUNDLE_MODULES.j()
+local Boxer = __DARKLUA_BUNDLE_MODULES.k()
+local Supplier = __DARKLUA_BUNDLE_MODULES.l()
+local Delivery = __DARKLUA_BUNDLE_MODULES.m()
+local Gui = __DARKLUA_BUNDLE_MODULES.n()
+
+State.SETTINGS = Config.Load(State.Services.HttpService)
+State.OnTerminate = State.RunCleanup
+State.OnSaveSettings = function()
+    return Config.Save(State.Services.HttpService, State.SETTINGS)
+end
+State.Env._PizzaFarmTerminate = State.RunCleanup
+
+NetworkService.Init()
+CharacterService.Init()
+WorldTracker.Init()
+AntiAfk.Init()
+CameraController.Init()
+Paycheck.Init()
+Cashier.Init()
+Cook.Init()
+Boxer.Init()
+Supplier.Init()
+Delivery.Init()
+Gui.Init()
+
+local function safeStep(name, fn)
+    if State.IsTerminated or not State.Env.Mainloop then
+        return
+    end
+
+    local ok, err = pcall(fn)
+
+    if not ok then
+        warn('[PizzaFarm][' .. name .. '] ' .. tostring(err))
+    end
+end
+
+State.Env.Mainloop = true
+
+while not State.IsTerminated and State.Env.Mainloop do
+    task.wait(0.2)
+
+    if State.IsTerminated or not State.Env.Mainloop then
+        break
+    end
+    if not CharacterService.IsAlive() then
+        continue
+    end
+
+    safeStep('Paycheck', Paycheck.Step)
+
+    local humanoid = State.Humanoid
+
+    if humanoid and humanoid.Parent and humanoid.Sit and humanoid.SeatPart then
+        humanoid.Jump = true
+    end
+    if State.HasActiveDelivery and State.Roles.Delivery then
+        safeStep('Delivery', Delivery.Step)
+
+        continue
+    end
+
+    safeStep('Cashier', Cashier.Step)
+    safeStep('Cook', Cook.Step)
+    safeStep('Boxer', Boxer.Step)
+    safeStep('Delivery', Delivery.Step)
+
+    if not State.HasActiveDelivery then
+        safeStep('Supplier', Supplier.Step)
+    end
+end
+
+local lastHumanoid = State.Humanoid
+
+State.RunCleanup()
+
+if lastHumanoid and lastHumanoid.Parent then
+    lastHumanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+    task.wait(0.5)
+
+    lastHumanoid.Jump = true
+end
