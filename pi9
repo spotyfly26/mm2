@@ -278,6 +278,7 @@ do
         local function __modImpl()
             local State = __DARKLUA_BUNDLE_MODULES.b()
             local NetworkService = {}
+            local warnedRemotes = {}
 
             function NetworkService.Init()
                 if State.GetConnections then
@@ -350,6 +351,22 @@ do
                 State.RegisterCleanup(function()
                     State.Network = nil
                     State.UtilityModule = nil
+
+                    table.clear(warnedRemotes)
+                end)
+            end
+            function NetworkService.StartDragging(part)
+                if State.IsTerminated or not part then
+                    return
+                end
+
+                pcall(function()
+                    local gs = workspace:FindFirstChild('GameService')
+                    local re = gs and gs:FindFirstChild('DraggingStarted')
+
+                    if re and re:IsA('RemoteEvent') then
+                        re:FireServer(part)
+                    end
                 end)
             end
             function NetworkService.FireServer(...)
@@ -358,6 +375,63 @@ do
                 end
 
                 return State.Network:FireServer(...)
+            end
+            function NetworkService.InvokeServer(name, ...)
+                local net = State.Network
+
+                if State.IsTerminated or not net then
+                    return nil
+                end
+
+                local args = {...}
+                local argCount = select('#', ...)
+                local hasRf = false
+
+                if type(net.GetRemoteFunction) == 'function' then
+                    local okRf, rf = pcall(net.GetRemoteFunction, net, name)
+
+                    hasRf = okRf and rf ~= nil
+                end
+                if hasRf or type(net.InvokeServer) == 'function' then
+                    local done = false
+                    local okCall = false
+                    local result = nil
+
+                    task.spawn(function()
+                        okCall, result = pcall(function()
+                            return net:InvokeServer(name, table.unpack(args, 1, argCount))
+                        end)
+                        done = true
+                    end)
+
+                    local deadline = tick() + 0.8
+
+                    while not done and not State.IsTerminated and tick() < deadline do
+                        task.wait(0.02)
+                    end
+
+                    if done and okCall then
+                        return result
+                    end
+                    if not done then
+                        return nil
+                    end
+                end
+
+                local okFire, fireRes = pcall(function()
+                    return net:FireServer(name, table.unpack(args, 1, argCount))
+                end)
+
+                if okFire then
+                    return fireRes
+                end
+                if not warnedRemotes[name] then
+                    warnedRemotes[name] = true
+
+                    warn("[PizzaFarm][Network] Failed remote '" .. tostring(name) .. "': " .. tostring(fireRes))
+                end
+
+                return nil
             end
             function NetworkService.SmoothTP(pos)
                 pcall(function()
@@ -496,6 +570,8 @@ do
                 ['3540529917'] = 'Pepperoni',
                 ['2512571151'] = 'Dew',
                 ['2512441325'] = 'Dew',
+                ['11751556059'] = 'Dew',
+                ['11874352009'] = 'Dew',
             }
             WorldTracker.DECAL_TO_SUPPLY = {
                 ['11751455515'] = 'Pepperoni',
@@ -646,8 +722,62 @@ do
 
                 return nil
             end
+            local function syncMapsFromEnums()
+                pcall(function()
+                    local enumsInst = State.Services.ReplicatedStorage:FindFirstChild('Enums')
+
+                    if not enumsInst then
+                        return
+                    end
+
+                    local enumsMod = require(enumsInst)
+
+                    if type(enumsMod) ~= 'table' then
+                        return
+                    end
+                    if type(enumsMod.OrderBoardImages) == 'table' then
+                        local orderNameMap = {
+                            CheesePizza = 'Cheese',
+                            PepperoniPizza = 'Pepperoni',
+                            SausagePizza = 'Sausage',
+                            MountainDew = 'Dew',
+                        }
+
+                        for key, mapped in pairs(orderNameMap)do
+                            local img = enumsMod.OrderBoardImages[key]
+                            local id = img and tostring(img):match('%d+$')
+
+                            if id then
+                                WorldTracker.ORDER_DICT[id] = mapped
+                            end
+                        end
+                    end
+                    if type(enumsMod.IngredientIcons) == 'table' then
+                        local supplyNameMap = {
+                            Pepperoni = 'Pepperoni',
+                            TomatoSauce = 'TomatoSauce',
+                            Sausage = 'Sausage',
+                            Dough = 'Dough',
+                            Cheese = 'Cheese',
+                            Box = 'Box',
+                            MountainDew = 'Dew',
+                        }
+
+                        for key, mapped in pairs(supplyNameMap)do
+                            local img = enumsMod.IngredientIcons[key]
+                            local id = img and tostring(img):match('%d+$')
+
+                            if id then
+                                WorldTracker.DECAL_TO_SUPPLY[id] = mapped
+                            end
+                        end
+                    end
+                end)
+            end
 
             function WorldTracker.Init()
+                syncMapsFromEnums()
+
                 local globalData = State.Services.ReplicatedStorage:FindFirstChild('GlobalData')
 
                 doubleTimeObj = globalData and globalData:FindFirstChild('DoubleTime')
@@ -861,7 +991,7 @@ do
                     return nil, nil
                 end
 
-                local goodDew, trashDew
+                local goodDew, fallbackAnchoredDew, trashDew
                 local children = allDew:GetChildren()
 
                 for i = 1, #children do
@@ -875,8 +1005,16 @@ do
                             if trashDew == nil and d.Position.Y > 0 then
                                 trashDew = d
                             end
-                        elseif goodDew == nil and not d.Anchored then
-                            goodDew = d
+                        elseif not d.Anchored then
+                            if goodDew == nil then
+                                goodDew = d
+                            end
+                        elseif fallbackAnchoredDew == nil then
+                            local dragger = fpc(d, 'CurrentDragger')
+
+                            if not dragger or dragger.Value == nil then
+                                fallbackAnchoredDew = d
+                            end
                         end
                         if goodDew and trashDew then
                             return goodDew, trashDew
@@ -884,7 +1022,7 @@ do
                     end
                 end
 
-                return goodDew, trashDew
+                return goodDew or fallbackAnchoredDew, trashDew
             end
             function WorldTracker.FindFirstDew()
                 local goodDew = WorldTracker.FindDewAndTrash()
@@ -1737,9 +1875,22 @@ do
                     end
                 end
 
-                local handledDew = false
-                local handledPizza = false
                 local allDough = fpc(workspace, 'AllDough')
+
+                if cookD and cookD.Parent and tick() - cookDtick > 0.8 then
+                    for i = 1, #orders do
+                        if orders[i] == 'Dew' then
+                            cookDtick = tick()
+
+                            ensureAtStation(root)
+                            NetworkService.StartDragging(cookD)
+                            NetworkService.FireServer('UpdateProperty', cookD, 'CFrame', CFrame.new(53, 4.68, 36.5))
+                            NetworkService.FireServer('UpdateProperty', cookD, 'Anchored', false)
+
+                            break
+                        end
+                    end
+                end
 
                 for i = 1, #orders do
                     if State.IsTerminated then
@@ -1748,74 +1899,68 @@ do
 
                     local order = orders[i]
 
-                    if order == 'Dew' then
-                        if not handledDew and cookD and cookD.Parent and tick() - cookDtick > 0.8 then
-                            cookDtick = tick()
+                    if order ~= 'Dew' and (supplyCounts[order] or 0) > 0 and supplyCounts.TomatoSauce > 0 and supplyCounts.Cheese > 0 then
+                        local topping = (order == 'Pepperoni' or order == 'Sausage') and order or nil
+                        local exclude = topping and (topping == 'Pepperoni' and 'Sausage' or 'Pepperoni') or nil
+                        local raw = WorldTracker.FindDoughAndWithout(exclude)
 
-                            ensureAtStation(root)
-                            NetworkService.FireServer('UpdateProperty', cookD, 'CFrame', CFrame.new(53, 4.68, 36.5))
+                        if raw and raw.Parent and allDough then
+                            local mesh = fpc(raw, 'Mesh')
 
-                            handledDew = true
-                        end
-                    elseif not handledPizza then
-                        if (supplyCounts[order] or 0) > 0 and supplyCounts.TomatoSauce > 0 and supplyCounts.Cheese > 0 then
-                            local topping = (order == 'Pepperoni' or order == 'Sausage') and order or nil
-                            local exclude = topping and (topping == 'Pepperoni' and 'Sausage' or 'Pepperoni') or nil
-                            local raw = WorldTracker.FindDoughAndWithout(exclude)
+                            if mesh and mesh.Scale.Y > 1.5 then
+                                ensureAtStation(root)
+                                NetworkService.StartDragging(raw)
+                                NetworkService.FireServer('UpdateProperty', raw, 'Anchored', true)
+                                NetworkService.FireServer('UpdateProperty', raw, 'CFrame', CFrame.new(rng:NextNumber(29.6, 44.6), 4.1, rng:NextNumber(42.5, 48.5)))
+                                task.wait(0.06)
+                                NetworkService.InvokeServer('SquishDough', raw)
 
-                            if raw and raw.Parent and allDough then
-                                local mesh = fpc(raw, 'Mesh')
+                                for _ = 1, 6 do
+                                    task.wait(0.05)
 
-                                if mesh and mesh.Scale.Y > 1.5 then
-                                    ensureAtStation(root)
-                                    NetworkService.FireServer('UpdateProperty', raw, 'CFrame', CFrame.new(rng:NextNumber(29.6, 44.6), 3.7, rng:NextNumber(42.5, 48.5)))
-                                    task.wait()
-                                    NetworkService.FireServer('SquishDough', raw)
+                                    mesh = fpc(raw, 'Mesh')
 
-                                    for _ = 1, 5 do
-                                        task.wait(0.05)
-
-                                        mesh = fpc(raw, 'Mesh')
-
-                                        if State.IsTerminated or raw.Parent ~= allDough or not mesh or mesh.Scale.Y < 1.1 then
-                                            break
-                                        end
+                                    if State.IsTerminated or raw.Parent ~= allDough or not mesh or mesh.Scale.Y < 1.1 then
+                                        break
                                     end
                                 end
 
-                                mesh = fpc(raw, 'Mesh')
+                                if not State.IsTerminated and raw.Parent == allDough and raw.Anchored then
+                                    NetworkService.FireServer('UpdateProperty', raw, 'Anchored', false)
+                                end
+                            end
 
-                                if not State.IsTerminated and raw.Parent == allDough and mesh and mesh.Scale.Y < 1.1 then
-                                    local oven, bottom = findAvailableOven(ovens, root)
+                            mesh = fpc(raw, 'Mesh')
 
-                                    if oven and bottom and raw.Parent == allDough then
-                                        local detector = getOvenDetector(oven)
+                            if not State.IsTerminated and raw.Parent == allDough and mesh and mesh.Scale.Y < 1.1 then
+                                local oven, bottom = findAvailableOven(ovens, root)
 
-                                        if detector then
-                                            ensureAtStation(root)
-                                            NetworkService.FireServer('AddIngredientToPizza', raw, 'TomatoSauce')
-                                            NetworkService.FireServer('AddIngredientToPizza', raw, 'Cheese')
+                                if oven and bottom and raw.Parent == allDough then
+                                    local detector = getOvenDetector(oven)
 
-                                            if topping then
-                                                NetworkService.FireServer('AddIngredientToPizza', raw, topping)
-                                            end
+                                    if detector then
+                                        ensureAtStation(root)
+                                        NetworkService.FireServer('AddIngredientToPizza', raw, 'TomatoSauce')
+                                        NetworkService.FireServer('AddIngredientToPizza', raw, 'Cheese')
 
-                                            NetworkService.FireServer('UpdateProperty', raw, 'CFrame', bottom.CFrame + Vector3.new(0, 0.7, 0))
-                                            detector:FireServer()
-
-                                            ovenCloseTimes[oven] = tick()
-
-                                            trackCookingDough(raw, order)
-
-                                            handledPizza = true
+                                        if topping then
+                                            NetworkService.FireServer('AddIngredientToPizza', raw, topping)
                                         end
+
+                                        NetworkService.StartDragging(raw)
+                                        NetworkService.FireServer('UpdateProperty', raw, 'CFrame', bottom.CFrame + Vector3.new(0, 0.7, 0))
+                                        NetworkService.FireServer('UpdateProperty', raw, 'Anchored', false)
+                                        detector:FireServer()
+
+                                        ovenCloseTimes[oven] = tick()
+
+                                        trackCookingDough(raw, order)
+
+                                        break
                                     end
                                 end
                             end
                         end
-                    end
-                    if handledDew and handledPizza then
-                        break
                     end
                 end
 
@@ -1954,12 +2099,27 @@ do
                 end
                 if closedBox and closedBox.Parent and not openBox then
                     ensureAtStation(root)
-                    NetworkService.FireServer('UpdateProperty', closedBox, 'CFrame', CFrame.new(rng:NextNumber(62.5, 70.5), 3.5, rng:NextNumber(11, 25)))
-                    task.wait()
-                    NetworkService.FireServer('OpenBox', closedBox)
+                    NetworkService.StartDragging(closedBox)
+                    NetworkService.FireServer('UpdateProperty', closedBox, 'Anchored', true)
+                    NetworkService.FireServer('UpdateProperty', closedBox, 'CFrame', CFrame.new(rng:NextNumber(63.5, 69.5), 4, rng:NextNumber(13, 23)))
+                    task.wait(0.06)
+                    NetworkService.InvokeServer('OpenBox', closedBox)
+
+                    for _ = 1, 5 do
+                        if State.IsTerminated or closedBox.Parent == nil then
+                            break
+                        end
+
+                        task.wait(0.05)
+                    end
+
+                    if not State.IsTerminated and closedBox.Parent ~= nil and closedBox.Anchored then
+                        NetworkService.FireServer('UpdateProperty', closedBox, 'Anchored', false)
+                    end
                 end
                 if openBox and openBox.Parent and boxP and boxP.Parent then
                     ensureAtStation(root)
+                    NetworkService.StartDragging(boxP)
                     NetworkService.FireServer('UpdateProperty', boxP, 'Anchored', true)
                     NetworkService.FireServer('UpdateProperty', openBox, 'Anchored', true)
                     task.wait()
@@ -2002,9 +2162,26 @@ do
             local Supplier = {}
             local fpc = State.FindFirstChild
             local DOCK_TP_POS = Vector3.new(21, 9, -20)
-            local MAX_REFILL_PASSES = 40
+            local MAX_STAGNANT_PASSES = 15
             local BATCH_FLUSH_SIZE = 25
 
+            local function getNeededSupplyStats(supplyButtons, refillEnd)
+                local supplyCounts = State.SupplyCounts
+                local neededCount = 0
+                local neededSum = 0
+
+                for i = 1, #supplyButtons do
+                    local name = supplyButtons[i].Supply
+                    local count = name and supplyCounts[name]
+
+                    if count and count < refillEnd then
+                        neededCount = neededCount + 1
+                        neededSum = neededSum + count
+                    end
+                end
+
+                return neededCount, neededSum
+            end
             local function isBoxOwnedByOther(box)
                 local dragger = fpc(box, 'CurrentDragger')
 
@@ -2132,11 +2309,21 @@ do
                 end)
 
                 local bCount = 0
-                local passes = 0
+                local passesSinceFlush = 0
+                local stagnantPasses = 0
                 local firetouchinterest = State.FireTouchInterest
 
-                while not State.IsTerminated and env.Mainloop and env.StartRefil and State.Roles.Supplier and passes < MAX_REFILL_PASSES do
-                    passes = passes + 1
+                while not State.IsTerminated and env.Mainloop and env.StartRefil and State.Roles.Supplier and stagnantPasses < MAX_STAGNANT_PASSES do
+                    local neededCount, prevSum = getNeededSupplyStats(supplyButtons, settings.refill_end)
+
+                    if neededCount == 0 then
+                        env.StartRefil = false
+
+                        break
+                    end
+
+                    local movedThisPass = 0
+                    local buttonWait = (neededCount <= 2) and 0.16 or 0.08
 
                     task.wait()
 
@@ -2160,7 +2347,7 @@ do
                                 firetouchinterest(btnPart, root, 1)
                             end
 
-                            task.wait(0.08)
+                            task.wait(buttonWait)
 
                             local children = boxesFolder:GetChildren()
 
@@ -2177,6 +2364,7 @@ do
 
                                     if matched then
                                         bCount = bCount + 1
+                                        movedThisPass = movedThisPass + 1
 
                                         NetworkService.FireServer('UpdateProperty', box, 'CFrame', CFrame.new(38 - 4.3 * math.floor(math.random(1, 15) / 2), 5, 
 -7 - 5 * (math.random(1, 15) % 2)))
@@ -2185,6 +2373,7 @@ do
                                             flushBoxesToDock()
 
                                             bCount = 0
+                                            passesSinceFlush = 0
                                         end
                                     end
                                 end
@@ -2192,14 +2381,29 @@ do
                         end
                     end
 
-                    if bCount > 0 then
+                    passesSinceFlush = passesSinceFlush + 1
+
+                    if bCount > 0 and (bCount >= 8 or passesSinceFlush >= 3 or not needRefill()) then
                         flushBoxesToDock()
 
                         bCount = 0
+                        passesSinceFlush = 0
+                    end
+
+                    local _, afterSum = getNeededSupplyStats(supplyButtons, settings.refill_end)
+
+                    if movedThisPass > 0 or afterSum > prevSum then
+                        stagnantPasses = 0
+                    else
+                        stagnantPasses = stagnantPasses + 1
                     end
                     if not needRefill() then
                         env.StartRefil = false
                     end
+                end
+
+                if bCount > 0 and not State.IsTerminated then
+                    flushBoxesToDock()
                 end
 
                 env.StartRefil = false
